@@ -391,3 +391,57 @@ erDiagram
     ROOM ||--o{ ROOM_BOOKING : "booked in"
     VEHICLE ||--o{ VEHICLE_BOOKING : "reserved in"
 ```
+
+## Home page CMS
+
+The home page is stored as validated, versioned JSON in `home_page_versions`.
+Run the normal Alembic upgrade before using the editor:
+
+```bash
+uv run python -m alembic upgrade head
+uv run python scripts/seed_home_page.py
+```
+
+The seed command is idempotent and creates the initial published version only
+when no published version exists. A draft is created from the current published
+version (or the seed) the first time an editor opens the page.
+
+| Method | Path | Access / behavior |
+| :--- | :--- | :--- |
+| `GET`, `PUT` | `/api/v1/admin/home-page/draft` | `ADMIN` and `STAFF`; writes require the current `rowVersion`. |
+| `GET` | `/api/v1/admin/home-page/section-types` | `ADMIN` and `STAFF`; returns the registered schemas, defaults, and field widgets. |
+| `GET`, `POST` | `/api/v1/admin/home-page/media` | `ADMIN` and `STAFF`; authenticated, rate-limited uploads use the existing CDN validation and scanner. |
+| `POST` | `/api/v1/admin/home-page/preview-token` | `ADMIN` and `STAFF`; creates a read-only token that expires after five minutes. |
+| `GET` | `/api/v1/admin/home-page/versions` | `ADMIN` and `STAFF`; lists published and archived history. |
+| `POST` | `/api/v1/admin/home-page/publish` | `ADMIN` only; archives the previous publication and records an audit event. |
+| `POST` | `/api/v1/admin/home-page/versions/{version_id}/restore` | `ADMIN` only; creates a new draft without changing history. |
+| `GET` | `/api/v1/public/home-page` | Returns published content with an ETag and short public cache lifetime. |
+| `GET` | `/api/v1/public/home-page?preview={token}` | Returns the signed draft preview with `Cache-Control: no-store`. |
+
+Draft updates use optimistic concurrency; a stale `rowVersion` returns `409`
+instead of overwriting another editor's changes. Invalid section fields return
+`422` with field paths in `error.details`. Dynamic package and destination
+sections keep their existing live data sources and accept only bounded counts
+and enumerated filters. Theme and SEO values are part of the versioned config.
+
+### Add a section type in three steps
+
+1. Define a strict Pydantic props model and discriminated section in
+   `app/schemas/home_page.py`; register its public schema, default props, and
+   widget names in `app/services/home_page_sections.py`.
+2. Implement the renderer and register it in
+   `GantabyaWeb/src/components/home-page/HomePageSections.jsx`. Keep data
+   queries fixed in client code; never accept an admin-provided query or
+   Tailwind class.
+3. Add a representative section to `app/data/home_page_seed.json` and update
+   the bundled `GantabyaWeb/src/homePage/seedConfig.json` to match. Add focused
+   schema/renderer tests; the seed parity test must remain green. The admin
+   editor builds section fields from `/section-types`, so supported widgets do
+   not need per-section admin form code.
+
+For local development, copy each app's `.env.example` to its local environment
+file and replace placeholders. The backend needs a strong `JWT_SECRET_KEY`,
+database URL, and browser origins in `CORS_ORIGINS`. The client uses
+`REACT_APP_API_BASE`; the admin uses `REACT_APP_API_BASE` and
+`REACT_APP_CLIENT_BASE` for preview iframe links. Do not commit populated
+environment files.

@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "theme": {
+    "primary": "#0094DA",
+    "secondary": "#1B2D4B",
+    "accent": "#F26522",
+    "fontFamily": "Poppins",
+    "borderRadius": 16,
+    "logo": "",
+    "favicon": "",
+    "buttonStyle": "rounded",
+    "defaultMode": "light"
+  },
+  "seo": {
+    "title": "Gantabyaa | India Tour Packages & Travel Experiences",
+    "description": "Explore curated domestic and international tours from Gantabyaa, including Kashmir, Kerala, Bhutan, Thailand, and personalized holiday packages.",
+    "ogImage": "https://gantabyaa.com/gantabyaa_og.png"
+  },
+  "sections": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "enabled": true,
+      "order": 0,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "hero",
+      "props": {
+        "eyebrow": "Since 1994 · 30+ Years of Trusted Journeys",
+        "heading": "Explore Your Next Destination",
+        "highlight": "Next Destination",
+        "subtitle": "Thoughtfully planned domestic & international tours, customized itineraries, and unforgettable travel experiences.",
+        "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
+        "searchEnabled": true,
+        "popularDestinationsEnabled": true,
+        "alignment": "center",
+        "overlay": "dark"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "enabled": true,
+      "order": 1,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "category_tabs",
+      "props": {
+        "items": [
+          {
+            "title": "All Holidays",
+            "subtitle": "100+ Handcrafted Tours",
+            "icon": "Compass",
+            "link": "/tours"
+          },
+          {
+            "title": "Domestic Tours",
+            "subtitle": "Incredible India",
+            "icon": "MapPin",
+            "link": "/tours?type=DOMESTIC"
+          },
+          {
+            "title": "International",
+            "subtitle": "Global Escapes",
+            "icon": "Globe",
+            "link": "/tours?type=INTERNATIONAL"
+          },
+          {
+            "title": "Featured Tours",
+            "subtitle": "Highest Rated",
+            "icon": "Sparkles",
+            "link": "/tours?is_featured=true"
+          },
+          {
+            "title": "Special Offers",
+            "subtitle": "Seasonal Deals",
+            "icon": "Tag",
+            "link": "/tours?badge=SPECIAL_OFFER"
+          },
+          {
+            "title": "Custom Tour",
+            "subtitle": "Tailor-Made Trips",
+            "icon": "Sparkle",
+            "link": "/custom-tour-enquiry"
+          }
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "enabled": true,
+      "order": 2,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "featured_packages",
+      "props": {
+        "title": "Featured Tours & Top Picks",
+        "eyebrow": "Handpicked Journeys",
+        "subtitle": "",
+        "itemCount": 4,
+        "viewAllLink": "/tours?is_featured=true"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "enabled": true,
+      "order": 3,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "destination_grid",
+      "props": {
+        "title": "Trending Destinations",
+        "eyebrow": "Top Places to Visit",
+        "subtitle": "",
+        "itemCount": 6,
+        "viewAllLink": "/destinations"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "enabled": true,
+      "order": 4,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "cta",
+      "props": {
+        "eyebrow": "Tailored Experiences",
+        "title": "Want a Custom Family or Corporate Trip?",
+        "body": "We personalize hotels, private transport, flights, and sightseeing exactly as you prefer. Get a custom itinerary crafted within 24 hours.",
+        "actions": [
+          {
+            "label": "Plan Custom Trip →",
+            "url": "/custom-tour-enquiry",
+            "style": "accent"
+          },
+          {
+            "label": "WhatsApp Us",
+            "url": "https://wa.me/919932204885?text=Hello%20Gantabya%2C%20I%20am%20interested%20in%20planning%20a%20customized%20trip!",
+            "style": "whatsapp"
+          }
+        ],
+        "style": "navy_gradient"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "enabled": true,
+      "order": 5,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "package_grid",
+      "props": {
+        "title": "Domestic Holiday Packages",
+        "eyebrow": "Explore Incredible India",
+        "subtitle": "",
+        "itemCount": 4,
+        "viewAllLink": "/tours?type=DOMESTIC",
+        "filters": {
+          "type": "DOMESTIC",
+          "featuredOnly": false
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "enabled": true,
+      "order": 6,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "package_grid",
+      "props": {
+        "title": "International Escapes",
+        "eyebrow": "World Tours & Vacations",
+        "subtitle": "",
+        "itemCount": 4,
+        "viewAllLink": "/tours?type=INTERNATIONAL",
+        "filters": {
+          "type": "INTERNATIONAL",
+          "featuredOnly": false
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "enabled": true,
+      "order": 7,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "testimonials",
+      "props": {
+        "eyebrow": "Real Experiences",
+        "title": "Loved by 5,000+ Travellers",
+        "subtitle": "Read authentic feedback from guests who explored the world with Gantabyaa.",
+        "items": [
+          {
+            "name": "Ananya Sharma",
+            "location": "Kolkata",
+            "trip": "Kashmir Paradise Tour",
+            "rating": 5,
+            "quote": "Everything was planned so smoothly! Hotels, transfers, and sightseeing in Kashmir were perfectly organized. The tour manager was always attentive.",
+            "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&q=80"
+          },
+          {
+            "name": "Dr. Tanmoy Banerjee",
+            "location": "Siliguri",
+            "trip": "Bhutan Himalayan Escape",
+            "rating": 5,
+            "quote": "The monastery visits and scenic mountain drives in Bhutan were unforgettable. Very transparent pricing with no hidden charges. Highly recommended!",
+            "avatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80"
+          },
+          {
+            "name": "Rahul & Priya Verma",
+            "location": "Cooch Behar",
+            "trip": "Thailand Family Holiday",
+            "rating": 5,
+            "quote": "One of our best family vacations. Gantabyaa took care of every detail from delicious Indian meals to 4-star hotel stays throughout.",
+            "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80"
+          }
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "enabled": true,
+      "order": 8,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "feature_grid",
+      "props": {
+        "eyebrow": "Why Gantabyaa",
+        "title": "Travel With Complete Confidence",
+        "items": [
+          {
+            "icon": "Award",
+            "title": "30+ Years Legacy",
+            "description": "Serving travellers with trust, care and excellence since 1994."
+          },
+          {
+            "icon": "ShieldCheck",
+            "title": "Verified Stays",
+            "description": "Personally inspected hotels and quality assured accommodations."
+          },
+          {
+            "icon": "Headphones",
+            "title": "24/7 Support",
+            "description": "Dedicated tour managers and ground assistance at every step."
+          },
+          {
+            "icon": "HeartHandshake",
+            "title": "Transparent Pricing",
+            "description": "Clear inclusions with no hidden costs or surprise surcharges."
+          }
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "enabled": true,
+      "order": 9,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "image_text",
+      "props": {
+        "eyebrow": "About Our Journey",
+        "title": "Travel should change the way you feel.",
+        "highlight": "feel.",
+        "body": "For over three decades, Gantabyaa has crafted personalized travel experiences across India and international destinations. Our team plans seamless routes while leaving room for the authentic, spontaneous moments that make every journey unforgettable.",
+        "image": "https://cdn.gantabyaa.com/public/9b1deb4d3b7d411293d3.jpeg",
+        "imageAlt": "Cooch Behar Rajbari Palace",
+        "video": "https://cdn.gantabyaa.com/public/f81d4fae7dec11d0a765.mp4",
+        "imageLabel": "Cooch Behar Palace · Rooted in Heritage",
+        "badges": [
+          "✓ 30+ Years Experience",
+          "✓ 5,000+ Happy Travellers",
+          "✓ 50+ Destinations"
+        ],
+        "actions": [
+          {
+            "label": "Plan a Custom Journey →",
+            "url": "/custom-tour-enquiry",
+            "style": "primary"
+          },
+          {
+            "label": "Explore Packages",
+            "url": "/tours",
+            "style": "outline"
+          }
+        ]
+      }
+    }
+  ]
+}

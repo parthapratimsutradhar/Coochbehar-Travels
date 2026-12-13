@@ -9,6 +9,7 @@ PUBLIC_CDN_FOLDERS = frozenset(
     {
         "destination-images",
         "hotel-images",
+        "homepage-media",
         "profile-picture",
         "review-gallery",
         "room-images",

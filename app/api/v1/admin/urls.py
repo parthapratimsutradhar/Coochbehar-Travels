@@ -13,6 +13,7 @@ from app.api.v1.admin.enquiries import router as enquiries_router
 from app.api.v1.admin.financial import router as financial_router
 from app.api.v1.admin.leads import router as leads_router
 from app.api.v1.admin.hotel import router as hotel_router
+from app.api.v1.admin.home_page import router as home_page_router
 from app.api.v1.admin.notifications import router as notifications_router
 from app.api.v1.admin.promotional_contacts import router as promotional_contacts_router
 from app.api.v1.admin.quotations import router as quotations_router
@@ -36,6 +37,7 @@ router.include_router(analytics_router)
 router.include_router(dashboard_router)
 router.include_router(leads_router)
 router.include_router(hotel_router)
+router.include_router(home_page_router)
 router.include_router(documents_router)
 router.include_router(customer_router)
 router.include_router(enquiries_router)

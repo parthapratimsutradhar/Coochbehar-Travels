@@ -14,10 +14,12 @@ from app.models.financial_account import FinancialAccount
 from app.models.financial_transaction import FinancialTransaction
 from app.models.financial_transaction_entry import FinancialTransactionEntry
 from app.models.hotel import Hotel
+from app.models.home_page_version import HomePageVersion
 from app.models.lead import Lead
 from app.models.lead_activity import LeadActivity
 from app.models.notification import Notification
 from app.models.notification_campaign import NotificationCampaign
+from app.models.media_asset import MediaAsset
 from app.models.otp_challenge import OtpChallenge
 from app.models.promonal_contact import PromonalContact
 from app.models.quotation import Quotation
@@ -67,10 +69,12 @@ __all__ = [
     "FinancialTransaction",
     "FinancialTransactionEntry",
     "Hotel",
+    "HomePageVersion",
     "Lead",
     "LeadActivity",
     "Notification",
     "NotificationCampaign",
+    "MediaAsset",
     "OtpChallenge",
     "PromonalContact",
     "Quotation",

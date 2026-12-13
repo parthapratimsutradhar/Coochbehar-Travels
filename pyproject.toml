@@ -37,6 +37,7 @@ dependencies = [
     "uvicorn>=0.52.2",
     "python-socketio>=5.15.0",
     "reportlab>=4.4.0",
+    "nh3>=0.3.8",
 ]
 
 [build-system]
