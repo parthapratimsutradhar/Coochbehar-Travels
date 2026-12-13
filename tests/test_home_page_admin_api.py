@@ -48,6 +48,7 @@ def test_default_config_endpoint_returns_canonical_seed(client):
     response = test_client.get("/api/v1/admin/home-page/default")
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
     assert response.json()["data"] == load_seed_home_page_config()
 
 

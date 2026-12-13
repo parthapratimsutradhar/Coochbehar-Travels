@@ -3,7 +3,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -76,9 +76,11 @@ def get_home_page_draft(
     summary="Get the canonical default home page configuration",
 )
 def get_home_page_default(
+    response: Response,
     current_user: Account = Depends(get_current_admin_or_staff),
 ):
     del current_user
+    response.headers["Cache-Control"] = "no-store"
     return SuccessResponse(
         message="Default home page configuration retrieved successfully",
         data=load_seed_home_page_config(),
