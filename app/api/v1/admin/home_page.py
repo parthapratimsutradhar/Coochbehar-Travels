@@ -13,7 +13,7 @@ from app.core.messages.error import ErrorCode
 from app.db.database import get_db
 from app.models.account import Account
 from app.models.media_asset import MediaAsset
-from app.schemas.home_page import HomePageConfigValidationError, validate_home_page_config
+from app.schemas.home_page import HomePageConfig, HomePageConfigValidationError, validate_home_page_config
 from app.schemas.home_page_api import (
     HomePageDraftResponse,
     HomePageDraftUpdateRequest,
@@ -29,6 +29,7 @@ from app.services.cdn_service import (
     upload_file_to_cdn,
 )
 from app.services.client_ip_service import get_client_ip
+from app.services.home_page_seed import load_seed_home_page_config
 from app.services.home_page_sections import section_type_schemas
 from app.services.home_page_service import HomePageService
 
@@ -65,6 +66,22 @@ def get_home_page_draft(
     return SuccessResponse(
         message="Home page draft retrieved successfully",
         data=HomePageDraftResponse.model_validate(draft),
+    )
+
+
+@router.get(
+    "/default",
+    response_model=SuccessResponse[HomePageConfig],
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+    summary="Get the canonical default home page configuration",
+)
+def get_home_page_default(
+    current_user: Account = Depends(get_current_admin_or_staff),
+):
+    del current_user
+    return SuccessResponse(
+        message="Default home page configuration retrieved successfully",
+        data=load_seed_home_page_config(),
     )
 
 

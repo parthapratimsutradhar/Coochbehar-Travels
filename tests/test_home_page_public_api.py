@@ -67,7 +67,7 @@ def test_public_home_page_serves_published_config_and_supports_etag(client):
 
     assert response.status_code == 200
     assert response.json()["data"]["theme"]["primary"] == "#111111"
-    assert response.headers["cache-control"] == "public, max-age=60, stale-while-revalidate=300"
+    assert response.headers["cache-control"] == "no-cache, must-revalidate"
     etag = response.headers["etag"]
 
     not_modified = test_client.get(
