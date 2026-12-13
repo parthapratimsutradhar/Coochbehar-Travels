@@ -14,6 +14,7 @@ from app.schemas.pagination import PaginatedResponse, PaginationMeta
 from app.schemas.response import ActionResponse, ErrorResponse
 from app.services.account_service import AdminAccountService
 
+#define the router for admin account management endpoints
 
 router = APIRouter(
     prefix="/admin/account",
