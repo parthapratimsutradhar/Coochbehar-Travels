@@ -6,8 +6,8 @@
     "accent": "#F26522",
     "fontFamily": "Poppins",
     "borderRadius": 16,
-    "logo": "",
-    "favicon": "",
+    "logo": "https://gantabyaa.com/gantabyaa-transparent-192.png",
+    "favicon": "https://gantabyaa.com/favicon.png",
     "buttonStyle": "rounded",
     "defaultMode": "light"
   },

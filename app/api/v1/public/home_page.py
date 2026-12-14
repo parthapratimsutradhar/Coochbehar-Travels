@@ -11,7 +11,7 @@ from app.services.home_page_service import HomePageService
 
 
 router = APIRouter(prefix="/public/home-page", tags=["Public - Home Page"])
-PUBLIC_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=300"
+PUBLIC_CACHE_CONTROL = "no-cache, must-revalidate"
 PREVIEW_CACHE_HEADERS = {
     "Cache-Control": "no-store",
     "Pragma": "no-cache",

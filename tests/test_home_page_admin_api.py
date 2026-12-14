@@ -21,6 +21,7 @@ from app.core.exception_handlers import register_exception_handlers
 from app.models.account import Account
 from app.models.audit_log import AuditLog
 from app.models.home_page_version import HomePageVersion
+from app.services.home_page_seed import load_seed_home_page_config
 
 
 def _account(role: AccountRole) -> Account:
@@ -39,6 +40,16 @@ def _config(primary: str, sections=None):
         "seo": {},
         "sections": sections or [],
     }
+
+
+def test_default_config_endpoint_returns_canonical_seed(client):
+    test_client, _, _ = client
+
+    response = test_client.get("/api/v1/admin/home-page/default")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["data"] == load_seed_home_page_config()
 
 
 @pytest.fixture
