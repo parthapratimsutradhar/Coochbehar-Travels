@@ -238,7 +238,7 @@ SECTION_REGISTRY: dict[str, SectionTypeDefinition] = {
             "body": "textarea",
             "image": "image",
             "imageAlt": "text",
-            "video": "text",
+            "video": "video",
             "imageLabel": "text",
             "badges": "list-of-items",
             "actions": "list-of-items",
