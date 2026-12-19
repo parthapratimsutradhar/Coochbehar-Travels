@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.deps import get_current_user, get_db
+from app.api.v1.admin import home_page as home_page_api
 from app.api.v1.admin.home_page import router as admin_router
 from app.api.v1.public.home_page import router as public_router
 from app.core.config import settings
@@ -21,6 +22,7 @@ from app.core.exception_handlers import register_exception_handlers
 from app.models.account import Account
 from app.models.audit_log import AuditLog
 from app.models.home_page_version import HomePageVersion
+from app.models.media_asset import MediaAsset
 from app.services.home_page_seed import load_seed_home_page_config
 
 
@@ -60,6 +62,7 @@ def client():
         poolclass=StaticPool,
     )
     HomePageVersion.__table__.create(engine)
+    MediaAsset.__table__.create(engine)
     AuditLog.__table__.create(engine)
     test_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     app = FastAPI()
@@ -189,6 +192,92 @@ def test_invalid_config_returns_precise_paths_and_rejects_unknown_dynamic_filter
     fields = {detail["field"] for detail in body["error"]["details"]}
     assert "sections.0.props.itemCount" in fields
     assert "sections.0.props.filters.query" in fields
+
+
+def test_draft_promotes_temporary_media_and_saves_metadata(client, monkeypatch):
+    test_client, test_session, _ = client
+    draft = test_client.get("/api/v1/admin/home-page/draft").json()["data"]
+    temporary_url = (
+        f"{settings.CDN_BASE_URL.rstrip('/')}/temporary-uploads/"
+        "0123456789abcdef0123456789abcdef.jpg"
+    )
+    permanent_url = (
+        f"{settings.CDN_BASE_URL.rstrip('/')}/homepage-media/"
+        "0123456789abcdef0123456789abcdef.jpg"
+    )
+
+    async def fake_promote(reference, target_folder):
+        assert reference == temporary_url
+        assert target_folder == "homepage-media"
+        return {
+            "url": permanent_url,
+            "path": "homepage-media/0123456789abcdef0123456789abcdef.jpg",
+            "bytes": 123,
+            "content_type": "image/jpeg",
+        }
+
+    monkeypatch.setattr(home_page_api, "promote_cdn_asset", fake_promote)
+    config = draft["config"]
+    image_text = next(section for section in config["sections"] if section["type"] == "image_text")
+    image_text["props"]["image"] = temporary_url
+
+    response = test_client.put(
+        "/api/v1/admin/home-page/draft",
+        json={"config": config, "rowVersion": draft["rowVersion"]},
+    )
+
+    assert response.status_code == 200
+    saved = response.json()["data"]["config"]
+    saved_image_text = next(
+        section for section in saved["sections"] if section["type"] == "image_text"
+    )
+    assert saved_image_text["props"]["image"] == permanent_url
+
+    with test_session() as db:
+        asset = db.scalar(select(MediaAsset))
+        assert asset is not None
+        assert asset.url == permanent_url
+        assert asset.cdn_path == "homepage-media/0123456789abcdef0123456789abcdef.jpg"
+        assert asset.mime_type == "image/jpeg"
+        assert asset.file_size == 123
+
+
+def test_home_page_media_endpoint_returns_promoted_url(client, monkeypatch):
+    test_client, test_session, _ = client
+
+    async def fake_upload(_file):
+        return {
+            "path": "temporary-uploads/0123456789abcdef0123456789abcdef.jpg",
+            "url": "https://cdn.example.test/temporary-uploads/0123456789abcdef0123456789abcdef.jpg",
+            "content_type": "image/jpeg",
+            "bytes": 123,
+        }
+
+    async def fake_promote(reference, target_folder):
+        assert reference == "temporary-uploads/0123456789abcdef0123456789abcdef.jpg"
+        assert target_folder == "homepage-media"
+        return {
+            "url": "https://cdn.example.test/homepage-media/0123456789abcdef0123456789abcdef.jpg",
+            "path": "homepage-media/0123456789abcdef0123456789abcdef.jpg",
+        }
+
+    monkeypatch.setattr(home_page_api, "upload_file_to_cdn", fake_upload)
+    monkeypatch.setattr(home_page_api, "promote_cdn_asset", fake_promote)
+    monkeypatch.setattr(home_page_api, "enforce_upload_rate_limit", lambda *_args: None)
+
+    response = test_client.post(
+        "/api/v1/admin/home-page/media",
+        files={"file": ("photo.jpg", b"photo", "image/jpeg")},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["data"]["url"] == (
+        "https://cdn.example.test/homepage-media/0123456789abcdef0123456789abcdef.jpg"
+    )
+    with test_session() as db:
+        asset = db.scalar(select(MediaAsset))
+        assert asset is not None
+        assert asset.url == response.json()["data"]["url"]
 
 
 def test_preview_token_is_no_store_read_only_and_expires(client):

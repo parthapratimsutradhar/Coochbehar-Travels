@@ -244,6 +244,15 @@ def _temporary_upload_relative_path(reference: str) -> str:
     return relative_path
 
 
+def is_temporary_cdn_reference(reference: str) -> bool:
+    try:
+        return _temporary_upload_relative_path(reference).startswith(
+            f"{TEMP_FOLDER}/"
+        )
+    except (HTTPException, TypeError, ValueError):
+        return False
+
+
 async def _stage_upload(file: UploadFile, path: Path, content_type: str) -> int:
     total = 0
     maximum = _max_file_size(content_type)
@@ -755,7 +764,7 @@ async def upload_content_to_cdn(
 async def promote_cdn_asset(
     url_or_path: str | None,
     target_folder: str,
-) -> dict[str, str]:
+) -> dict[str, Any]:
     target_folder = _validate_folder(target_folder, allow_temp=False)
     if not url_or_path:
         return {"url": "", "path": ""}
@@ -781,7 +790,12 @@ async def promote_cdn_asset(
             if relative_path.startswith(f"{TEMP_FOLDER}/"):
                 relative_path = _temporary_upload_relative_path(cleaned)
                 promoted = promote_temp_file(relative_path, target_folder)
-                return {"url": promoted["url"], "path": promoted["path"]}
+                return {
+                    "url": promoted["url"],
+                    "path": promoted["path"],
+                    "bytes": promoted["bytes"],
+                    "content_type": promoted["content_type"],
+                }
             if relative_path.split("/", 1)[0] in PUBLIC_FOLDERS:
                 return {"url": cleaned, "path": relative_path}
             raise HTTPException(
@@ -807,7 +821,12 @@ async def promote_cdn_asset(
         relative_path = _validate_relative_path(cleaned)
     if relative_path.startswith(f"{TEMP_FOLDER}/"):
         promoted = promote_temp_file(relative_path, target_folder)
-        return {"url": promoted["url"], "path": promoted["path"]}
+        return {
+            "url": promoted["url"],
+            "path": promoted["path"],
+            "bytes": promoted["bytes"],
+            "content_type": promoted["content_type"],
+        }
     if relative_path.split("/", 1)[0] in PUBLIC_FOLDERS:
         return {"url": build_cdn_url(relative_path), "path": relative_path}
     raise HTTPException(
@@ -1115,6 +1134,7 @@ def promote_temp_file(
         ),
         "filename": filename,
         "bytes": destination.stat().st_size,
+        "content_type": _CLIENT_EXTENSION_TYPES[Path(filename).suffix.lower()],
     }
 
 

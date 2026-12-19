@@ -25,6 +25,7 @@ from app.schemas.response import ErrorResponse, SuccessResponse
 from app.services.cdn_service import (
     delete_cdn_file,
     enforce_upload_rate_limit,
+    is_temporary_cdn_reference,
     promote_cdn_asset,
     upload_file_to_cdn,
 )
@@ -50,6 +51,40 @@ def _validated_config(payload: dict[str, Any]) -> dict[str, Any]:
                 "details": exc.details,
             },
         ) from exc
+
+
+async def _promote_temporary_home_page_media(
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    promoted_media: list[dict[str, Any]] = []
+    promoted_urls: dict[str, str] = {}
+
+    async def promote_value(value: Any) -> Any:
+        if isinstance(value, str):
+            if not is_temporary_cdn_reference(value):
+                return value
+            if value not in promoted_urls:
+                promoted = await promote_cdn_asset(value, "homepage-media")
+                promoted_urls[value] = promoted["url"]
+                promoted_media.append({
+                    "url": promoted["url"],
+                    "cdn_path": promoted["path"],
+                    "mime_type": promoted["content_type"],
+                    "file_size": promoted["bytes"],
+                })
+            return promoted_urls[value]
+        if isinstance(value, dict):
+            for key, item in value.items():
+                value[key] = await promote_value(item)
+            return value
+        if isinstance(value, list):
+            for index, item in enumerate(value):
+                value[index] = await promote_value(item)
+            return value
+        return value
+
+    await promote_value(config)
+    return promoted_media
 
 
 @router.get(
@@ -98,16 +133,18 @@ def get_home_page_default(
     },
     summary="Validate and save the complete home page draft",
 )
-def update_home_page_draft(
+async def update_home_page_draft(
     payload: HomePageDraftUpdateRequest,
     current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     config = _validated_config(payload.config)
+    promoted_media = await _promote_temporary_home_page_media(config)
     draft = HomePageService(db).update_draft(
         config=config,
         expected_row_version=payload.row_version,
         current_user=current_user,
+        promoted_media=promoted_media,
     )
     return SuccessResponse(
         message="Home page draft saved successfully",
@@ -241,8 +278,7 @@ async def upload_home_page_media(
     temporary_asset = await upload_file_to_cdn(file)
     promoted_asset = None
     try:
-        promoted_asset = await asyncio.to_thread(
-            promote_cdn_asset,
+        promoted_asset = await promote_cdn_asset(
             temporary_asset["path"],
             "homepage-media",
         )

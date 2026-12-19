@@ -72,18 +72,52 @@ class HomePageService:
         config: dict[str, Any],
         expected_row_version: int,
         current_user: Account,
+        promoted_media: list[dict[str, Any]] | None = None,
     ) -> HomePageVersion:
         draft = self.get_draft(current_user)
         self._assert_current_draft(draft, expected_row_version)
         validated = validate_home_page_config(config)
         draft.config = validated.model_dump(mode="json", by_alias=True)
+        new_promoted_paths: list[str] = []
+        for item in promoted_media or []:
+            existing = self.db.scalar(
+                select(MediaAsset).where(MediaAsset.cdn_path == item["cdn_path"])
+            )
+            if existing:
+                existing.is_active = True
+                existing.url = item["url"]
+                existing.mime_type = item["mime_type"]
+                existing.file_size = item["file_size"]
+                existing.uploaded_by_account_id = current_user.id
+                continue
+
+            self.db.add(MediaAsset(
+                url=item["url"],
+                cdn_path=item["cdn_path"],
+                mime_type=item["mime_type"],
+                file_size=item["file_size"],
+                uploaded_by_account_id=current_user.id,
+            ))
+            new_promoted_paths.append(item["cdn_path"])
         try:
             self.db.commit()
         except StaleDataError as exc:
             self.db.rollback()
+            self._cleanup_promoted_media(new_promoted_paths)
             raise self._conflict("Draft changed while it was being saved") from exc
+        except Exception:
+            self.db.rollback()
+            self._cleanup_promoted_media(new_promoted_paths)
+            raise
         self.db.refresh(draft)
         return draft
+
+    def _cleanup_promoted_media(self, paths: list[str]) -> None:
+        for path in paths:
+            try:
+                delete_cdn_file(path)
+            except Exception:
+                logger.exception("Could not clean up promoted home page media")
 
     def publish(
         self,
