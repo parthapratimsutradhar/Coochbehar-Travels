@@ -338,6 +338,64 @@ def test_2_customer_pure_otp_login_and_autoregistration(client: TestClient, db_s
     assert customer.account_code.startswith("CUS-")
 
 
+def test_playstore_demo_login_uses_fixed_otp_only_for_configured_login_identifier(
+    client: TestClient,
+    db_session,
+    monkeypatch,
+):
+    demo_mobile = "+919900001234"
+    other_mobile = "+919900005678"
+    fixed_otp = "123456"
+    monkeypatch.setattr(settings, "PLAYSTORE_DEMO_LOGIN_ENABLED", True)
+    monkeypatch.setattr(settings, "PLAYSTORE_DEMO_IDENTIFIER", demo_mobile)
+    monkeypatch.setattr(settings, "PLAYSTORE_DEMO_OTP", fixed_otp)
+    monkeypatch.setattr("app.services.auth_service.generate_otp", lambda length: "654321")
+
+    demo_request = client.post(
+        "/api/v1/auth/otp/request",
+        json={"identifier": demo_mobile},
+    )
+    assert demo_request.status_code == 200
+    if not settings.IS_DEVELOPMENT:
+        assert "dev_otp" not in demo_request.json()["data"]
+
+    signup_request = client.post(
+        "/api/v1/auth/otp/request",
+        json={"identifier": demo_mobile, "purpose": "SIGNUP"},
+    )
+    assert signup_request.status_code == 200
+    signup_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"identifier": demo_mobile, "otp": fixed_otp, "purpose": "SIGNUP"},
+    )
+    assert signup_verify.status_code == 401
+
+    invalid_demo_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"identifier": demo_mobile, "otp": "000000"},
+    )
+    assert invalid_demo_verify.status_code == 401
+
+    demo_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"identifier": demo_mobile, "otp": fixed_otp, "name": "Play Store Tester"},
+    )
+    assert demo_verify.status_code == 200
+    customer = db_session.query(Account).filter_by(mobile=demo_mobile).one()
+    assert customer.name == "Play Store Tester"
+
+    other_request = client.post(
+        "/api/v1/auth/otp/request",
+        json={"identifier": other_mobile},
+    )
+    assert other_request.status_code == 200
+    other_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"identifier": other_mobile, "otp": fixed_otp},
+    )
+    assert other_verify.status_code == 401
+
+
 def test_customer_inactive_mobile_requires_signup_then_creates_new_account(
     client: TestClient,
     db_session,

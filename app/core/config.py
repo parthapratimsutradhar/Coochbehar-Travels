@@ -58,6 +58,9 @@ class Settings:
 # ── OTP ──────────────────────────────────────────────────────────
     OTP_EXPIRY_SECONDS: int = int(os.getenv("OTP_EXPIRY_SECONDS", "300"))
     OTP_MAX_ATTEMPTS: int = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
+    PLAYSTORE_DEMO_LOGIN_ENABLED: bool = _env_bool("PLAYSTORE_DEMO_LOGIN_ENABLED", False)
+    PLAYSTORE_DEMO_IDENTIFIER: str | None = _env("PLAYSTORE_DEMO_IDENTIFIER")
+    PLAYSTORE_DEMO_OTP: str = _env("PLAYSTORE_DEMO_OTP") or "123456"
 
 # ── Google OAuth ─────────────────────────────────────────────────
     GOOGLE_CLIENT_ID_ADMIN: str | None = _env("GOOGLE_CLIENT_ID_ADMIN")

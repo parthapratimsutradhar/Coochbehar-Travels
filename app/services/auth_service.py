@@ -376,7 +376,8 @@ class AuthService:
 
         self._validate_customer_auth_identifier(cleaned, purpose)
 
-        raw_otp = generate_otp(6)
+        demo_otp = self._playstore_demo_otp(cleaned, purpose)
+        raw_otp = demo_otp or generate_otp(6)
         hashed = hash_otp(raw_otp)
 
         self.otp_repo.invalidate_existing(cleaned, purpose=purpose)
@@ -389,14 +390,36 @@ class AuthService:
             visitor_id=visitor_id,
         )
 
-        try:
-            returned_otp = self._dispatch_otp(cleaned, id_type, raw_otp)
-        except HTTPException:
-            self.otp_repo.invalidate_existing(cleaned, purpose=purpose)
-            raise
+        if demo_otp:
+            returned_otp = raw_otp if settings.IS_DEVELOPMENT else None
+        else:
+            try:
+                returned_otp = self._dispatch_otp(cleaned, id_type, raw_otp)
+            except HTTPException:
+                self.otp_repo.invalidate_existing(cleaned, purpose=purpose)
+                raise
 
-        message = f"OTP successfully generated and sent to your {id_type.lower()}."
+        message = (
+            "Demo OTP generated for the Play Store test account."
+            if demo_otp
+            else f"OTP successfully generated and sent to your {id_type.lower()}."
+        )
         return message, cleaned, id_type, settings.OTP_EXPIRY_SECONDS, returned_otp
+
+    @classmethod
+    def _playstore_demo_otp(cls, identifier: str, purpose: str) -> str | None:
+        demo_identifier = settings.PLAYSTORE_DEMO_IDENTIFIER
+        if (
+            not settings.PLAYSTORE_DEMO_LOGIN_ENABLED
+            or not demo_identifier
+            or purpose != CustomerOtpPurpose.LOGIN.value
+        ):
+            return None
+
+        configured_identifier, _ = cls.normalize_identifier(demo_identifier)
+        if identifier != configured_identifier:
+            return None
+        return settings.PLAYSTORE_DEMO_OTP
 
     def verify_customer_otp(
         self,
