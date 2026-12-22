@@ -74,7 +74,7 @@ class CustomerOtpRequestSchema(SchemaBase):
     )
     purpose: CustomerOtpPurpose = Field(
         default="LOGIN",
-        description="Customer authentication purpose: SIGNUP, LOGIN, VERIFY_MOBILE, VERIFY_EMAIL, or DELETE_ACCOUNT",
+        description="Customer authentication purpose: SIGNUP, LOGIN, VERIFY_MOBILE, VERIFY_EMAIL, DELETE_ACCOUNT, or DELETE_ACCOUNT_DATA",
     )
     visitor_id: UUID | None = Field(
         default=None,
@@ -105,7 +105,7 @@ class CustomerOtpVerifySchema(SchemaBase):
     )
     purpose: CustomerOtpPurpose = Field(
         default="LOGIN",
-        description="Customer authentication purpose: LOGIN or SIGNUP",
+        description="Customer authentication purpose: LOGIN, SIGNUP, DELETE_ACCOUNT, or DELETE_ACCOUNT_DATA",
     )
     visitor_id: UUID | None = Field(
         default=None,

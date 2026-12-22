@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 import pytest
 import jwt
@@ -21,6 +22,7 @@ from app.models.account import Account
 from app.models.customer_profile import CustomerProfile
 from app.models.vehicle import Vehicle
 from app.models.visitor import Visitor
+from app.repository.customer_repo import CustomerRepository
 from app.utils.security import (
     create_access_token,
     verify_google_id_token,
@@ -181,6 +183,29 @@ def test_verify_google_id_token_scopes_audiences_to_login_flow(monkeypatch):
     assert verify_google_id_token(customer_token, "customer") is not None
     assert verify_google_id_token(customer_token, "admin") is None
     assert verify_google_id_token(invalid_token, "customer") is None
+
+
+def test_delete_customer_data_keeps_account_identity(db_session, test_customer):
+    test_customer.profile_pic = "profile-picture/customer.jpg"
+    test_customer.points_balance = Decimal("125")
+    test_customer.customer_profile.address = "Old address"
+    test_customer.customer_profile.emergency_contact_name = "Emergency Contact"
+    test_customer.customer_profile.emergency_contact_mobile = "+919000000000"
+    db_session.commit()
+
+    CustomerRepository(db_session).delete_customer_data(test_customer)
+    db_session.refresh(test_customer)
+    db_session.refresh(test_customer.customer_profile)
+
+    assert test_customer.is_active is True
+    assert test_customer.name == "Deleted Customer"
+    assert test_customer.profile_pic is None
+    assert test_customer.points_balance == Decimal("0")
+    assert test_customer.email == "ppsdev6@gmail.com"
+    assert test_customer.mobile == "+919811122233"
+    assert test_customer.customer_profile.address is None
+    assert test_customer.customer_profile.emergency_contact_name is None
+    assert test_customer.customer_profile.emergency_contact_mobile is None
 
 
 # ── TEST CASES ─────────────────────────────────────────────────────────

@@ -34,6 +34,7 @@ class CustomerOtpPurpose(AppEnum):
     VERIFY_MOBILE = "VERIFY_MOBILE"
     VERIFY_EMAIL = "VERIFY_EMAIL"
     DELETE_ACCOUNT = "DELETE_ACCOUNT"
+    DELETE_ACCOUNT_DATA = "DELETE_ACCOUNT_DATA"
 
 
 class LeadStatus(AppEnum):

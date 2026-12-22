@@ -116,3 +116,28 @@ def delete_customer_account(
     auth_service.customer_repo.delete_customer(current_customer)
     clear_refresh_cookie(response)
     return ActionResponse(message="Customer account deactivated successfully.")
+
+
+@router.delete(
+    "/me/data",
+    response_model=ActionResponse,
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+    summary="Delete Customer Account Data",
+    description="Verify a DELETE_ACCOUNT_DATA OTP, then clear personal profile and app data while keeping the account active.",
+)
+def delete_customer_account_data(
+    payload: CustomerOtpVerifySchema,
+    response: Response,
+    current_customer: Account = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    auth_service.verify_customer_otp_for_action(
+        customer=current_customer,
+        identifier=payload.identifier,
+        otp=payload.otp,
+        purpose="DELETE_ACCOUNT_DATA",
+    )
+    CustomerService(db).delete_customer_data(current_customer)
+    clear_refresh_cookie(response)
+    return ActionResponse(message="Customer account data deleted successfully.")

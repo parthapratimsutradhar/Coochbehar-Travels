@@ -248,7 +248,10 @@ class AuthService:
         purpose: str,
     ) -> Account:
         """Verify and consume a customer OTP without creating a login session."""
-        if purpose != CustomerOtpPurpose.DELETE_ACCOUNT.value:
+        if purpose not in {
+            CustomerOtpPurpose.DELETE_ACCOUNT.value,
+            CustomerOtpPurpose.DELETE_ACCOUNT_DATA.value,
+        }:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=AuthError.INVALID_OTP_PURPOSE,

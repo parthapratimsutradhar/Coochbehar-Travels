@@ -180,6 +180,9 @@ class CustomerService:
         customer = self.get_customer(customer_id)
         self.repo.delete_customer(customer)
 
+    def delete_customer_data(self, customer: Account) -> None:
+        self.repo.delete_customer_data(customer)
+
     def get_customer_tab_data(
         self,
         customer_id: uuid.UUID,

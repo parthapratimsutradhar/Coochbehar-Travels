@@ -1,16 +1,22 @@
 import secrets
 import string
 import uuid
-from sqlalchemy import func, or_, select, update
+from datetime import datetime, timezone
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import AccountRole, FinancialAccountOwnerType, FinancialAccountType, LeadSource
 from app.models.account import Account
+from app.models.auth_session import AuthSession
 from app.models.customer_profile import CustomerProfile
+from app.models.document import Document
 from app.models.enquiry import Enquiry
 from app.models.financial_account import FinancialAccount
 from app.models.lead import Lead
 from app.models.quotation import Quotation
+from app.models.review import Review
+from app.models.tour_point_transaction import TourPointTransaction
+from app.models.tour_wishlist import TourWishlist
 from app.models.visitor import Visitor
 
 
@@ -225,6 +231,50 @@ class CustomerRepository:
     def delete_customer(self, customer: Account) -> None:
         """Deactivate or delete customer."""
         customer.is_active = False
+        self.db.commit()
+        self.db.refresh(customer)
+
+    def delete_customer_data(self, customer: Account) -> None:
+        """Clear personal profile and app data while preserving account identity."""
+        customer.name = "Deleted Customer"
+        customer.profile_pic = None
+        customer.points_balance = 0
+
+        if customer.customer_profile:
+            customer.customer_profile.address = None
+            customer.customer_profile.emergency_contact_name = None
+            customer.customer_profile.emergency_contact_mobile = None
+
+        self.db.execute(delete(TourWishlist).where(TourWishlist.customer_id == customer.id))
+        self.db.execute(delete(Review).where(Review.customer_id == customer.id))
+        self.db.execute(delete(TourPointTransaction).where(TourPointTransaction.account_id == customer.id))
+        self.db.execute(delete(AuthSession).where(AuthSession.account_id == customer.id))
+        self.db.execute(
+            update(Enquiry)
+            .where(Enquiry.customer_id == customer.id)
+            .values(
+                customer_id=None,
+                enquirer_name=None,
+                enquirer_phone=None,
+                enquirer_email=None,
+                message=None,
+                special_requirements=None,
+            )
+        )
+        self.db.execute(
+            update(Document)
+            .where(Document.customer_id == customer.id)
+            .values(
+                is_active=False,
+                deleted_at=datetime.now(timezone.utc),
+                deleted_by_account_id=customer.id,
+            )
+        )
+        self.db.execute(
+            update(Visitor)
+            .where(Visitor.customer_id == customer.id)
+            .values(customer_id=None)
+        )
         self.db.commit()
         self.db.refresh(customer)
 
