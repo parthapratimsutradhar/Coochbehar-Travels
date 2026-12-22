@@ -164,6 +164,25 @@ CDN_UPLOAD_RATE_LIMIT=10
 CDN_UPLOAD_RATE_WINDOW_SECONDS=3600
 ```
 
+### Play Store demo customer sign-in
+
+For Play Store review, the customer OTP flow can use a fixed code for one
+dedicated test identifier. Enable it only when needed:
+
+```env
+PLAYSTORE_DEMO_LOGIN_ENABLED=true
+PLAYSTORE_DEMO_IDENTIFIER=+919900001234
+PLAYSTORE_DEMO_OTP=123456
+```
+
+Replace the example identifier with a dedicated test account identifier. The
+mode is disabled by default and applies only to `LOGIN` OTP requests for that
+exact normalized identifier. It skips SMS delivery but still creates the
+standard expiring, attempt-limited OTP challenge and uses the regular customer
+login/session flow. The first successful login creates the customer account.
+The fixed OTP is not included in production API responses. Do not configure a
+real customer's identifier for this feature.
+
 Visitor location fallback uses a local MaxMind GeoLite2 City database. Install the
 `geoip2` Python dependency and place the licensed `GeoLite2-City.mmdb` file at
 `GEOLITE2_CITY_DB_PATH`; if the file is unavailable, visitor identification
