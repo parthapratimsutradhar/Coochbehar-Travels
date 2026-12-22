@@ -35,7 +35,15 @@ def request_customer_otp(
     db: Session = Depends(get_db),
 ):
     auth_service = AuthService(db)
-    message, identifier, id_type, expires_in, raw_otp = auth_service.request_customer_otp(
+    (
+        message,
+        identifier,
+        id_type,
+        expires_in,
+        raw_otp,
+        delivery_identifier,
+        delivery_type,
+    ) = auth_service.request_customer_otp(
         identifier=payload.identifier,
         purpose=getattr(payload.purpose, "value", payload.purpose),
         visitor_id=payload.visitor_id,
@@ -48,6 +56,8 @@ def request_customer_otp(
             identifier_type=id_type,
             expires_in_sec=expires_in,
             dev_otp=raw_otp,
+            delivery_identifier=delivery_identifier,
+            delivery_type=delivery_type,
         ),
     )
 

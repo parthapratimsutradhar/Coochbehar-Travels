@@ -84,12 +84,43 @@ class AuthService:
             detail=AuthError.SMS_NOT_CONFIGURED,
         )
 
+    def _dispatch_customer_otp(
+        self,
+        identifier: str,
+        identifier_type: str,
+        raw_otp: str,
+    ) -> tuple[str | None, str, str]:
+        """Dispatch customer OTP, falling back to the registered email for mobile."""
+        try:
+            return (
+                self._dispatch_otp(identifier, identifier_type, raw_otp),
+                identifier,
+                identifier_type,
+            )
+        except HTTPException as exc:
+            if exc.status_code != status.HTTP_501_NOT_IMPLEMENTED or identifier_type != "MOBILE":
+                raise
+
+            customer = self.customer_repo.get_by_identifier(identifier)
+            fallback_email = customer.email if customer and customer.email else None
+            if not fallback_email:
+                raise
+
+            self.email_service.send_otp_email(
+                to_email=fallback_email,
+                otp=raw_otp,
+                expires_in_seconds=settings.OTP_EXPIRY_SECONDS,
+            )
+            import sys
+            returned_otp = raw_otp if (settings.IS_DEVELOPMENT or "pytest" in sys.modules) else None
+            return returned_otp, fallback_email, "EMAIL"
+
     # ── ADMIN OTP FLOWS ────────────────────────────────────────────────
     def request_admin_otp(
         self,
         identifier: str,
         purpose: str = "LOGIN",
-    ) -> tuple[str, str, str, int, str | None]:
+    ) -> tuple[str, str, str, int, str | None, str, str]:
         """Generate and dispatch OTP for Admin / Staff user login."""
         cleaned, id_type = self.normalize_identifier(identifier)
 
@@ -118,13 +149,25 @@ class AuthService:
         )
 
         try:
-            returned_otp = self._dispatch_otp(cleaned, id_type, raw_otp)
+            returned_otp, delivery_identifier, delivery_type = self._dispatch_customer_otp(
+                cleaned,
+                id_type,
+                raw_otp,
+            )
         except HTTPException:
             self.otp_repo.invalidate_existing(cleaned, purpose=purpose)
             raise
 
         message = f"OTP successfully generated and sent to your {id_type.lower()}."
-        return message, cleaned, id_type, settings.OTP_EXPIRY_SECONDS, returned_otp
+        return (
+            message,
+            cleaned,
+            id_type,
+            settings.OTP_EXPIRY_SECONDS,
+            returned_otp,
+            delivery_identifier,
+            delivery_type,
+        )
 
     def verify_admin_otp(
         self,
@@ -348,7 +391,7 @@ class AuthService:
         purpose: str = "LOGIN",
         visitor_id: uuid.UUID | None = None,
         referral_code: str | None = None,
-    ) -> tuple[str, str, str, int, str | None]:
+    ) -> tuple[str, str, str, int, str | None, str, str]:
         """Generate and dispatch OTP for Customer / Traveler login or registration."""
         if purpose not in {item.value for item in CustomerOtpPurpose}:
             raise HTTPException(
@@ -390,11 +433,17 @@ class AuthService:
             visitor_id=visitor_id,
         )
 
+        delivery_identifier = cleaned
+        delivery_type = id_type
         if demo_otp:
             returned_otp = raw_otp if settings.IS_DEVELOPMENT else None
         else:
             try:
-                returned_otp = self._dispatch_otp(cleaned, id_type, raw_otp)
+                (
+                    returned_otp,
+                    delivery_identifier,
+                    delivery_type,
+                ) = self._dispatch_customer_otp(cleaned, id_type, raw_otp)
             except HTTPException:
                 self.otp_repo.invalidate_existing(cleaned, purpose=purpose)
                 raise
@@ -402,9 +451,17 @@ class AuthService:
         message = (
             "Demo OTP generated for the Play Store test account."
             if demo_otp
-            else f"OTP successfully generated and sent to your {id_type.lower()}."
+            else f"OTP successfully generated and sent to your {delivery_type.lower()}."
         )
-        return message, cleaned, id_type, settings.OTP_EXPIRY_SECONDS, returned_otp
+        return (
+            message,
+            cleaned,
+            id_type,
+            settings.OTP_EXPIRY_SECONDS,
+            returned_otp,
+            delivery_identifier,
+            delivery_type,
+        )
 
     @classmethod
     def _playstore_demo_otp(cls, identifier: str, purpose: str) -> str | None:

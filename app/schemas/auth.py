@@ -147,6 +147,8 @@ class CustomerGoogleAuthSchema(SchemaBase):
 class OtpRequestResponse(SchemaBase):
     identifier: str
     identifier_type: str
+    delivery_identifier: str | None = None
+    delivery_type: str | None = None
     expires_in_sec: int = Field(default=300, description="OTP validity in seconds")
     if settings.IS_DEVELOPMENT:
         dev_otp: str | None = Field(

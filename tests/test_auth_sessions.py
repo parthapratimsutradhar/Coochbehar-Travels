@@ -23,6 +23,7 @@ from app.models.customer_profile import CustomerProfile
 from app.models.vehicle import Vehicle
 from app.models.visitor import Visitor
 from app.repository.customer_repo import CustomerRepository
+from app.services.auth_service import AuthService
 from app.utils.security import (
     create_access_token,
     verify_google_id_token,
@@ -206,6 +207,49 @@ def test_delete_customer_data_keeps_account_identity(db_session, test_customer):
     assert test_customer.customer_profile.address is None
     assert test_customer.customer_profile.emergency_contact_name is None
     assert test_customer.customer_profile.emergency_contact_mobile is None
+
+
+def test_mobile_customer_otp_falls_back_to_registered_email(
+    db_session,
+    test_customer,
+    monkeypatch,
+):
+    sent = {}
+
+    def raise_sms_not_configured(*_args, **_kwargs):
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="SMS OTP delivery is not configured.",
+        )
+
+    def capture_email(**kwargs):
+        sent.update(kwargs)
+
+    service = AuthService(db_session)
+    monkeypatch.setattr(service, "_dispatch_otp", raise_sms_not_configured)
+    monkeypatch.setattr(service.email_service, "send_otp_email", capture_email)
+
+    (
+        message,
+        identifier,
+        identifier_type,
+        _,
+        _,
+        delivery_identifier,
+        delivery_type,
+    ) = service.request_customer_otp(
+        test_customer.mobile,
+        purpose="DELETE_ACCOUNT",
+    )
+
+    assert identifier == test_customer.mobile
+    assert identifier_type == "MOBILE"
+    assert "email" in message.lower()
+    assert delivery_identifier == test_customer.email
+    assert delivery_type == "EMAIL"
+    assert sent["to_email"] == test_customer.email
+    assert sent["expires_in_seconds"] == settings.OTP_EXPIRY_SECONDS
 
 
 # ── TEST CASES ─────────────────────────────────────────────────────────
