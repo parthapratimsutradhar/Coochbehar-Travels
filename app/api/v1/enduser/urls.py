@@ -17,7 +17,7 @@ from app.api.v1.enduser.transactions import router as transactions_router
 
 router = APIRouter()
 
-router.include_router(auth_router)
+router.include_router(auth_router)    # Auth
 router.include_router(account_router)
 router.include_router(customer_tour_router)
 router.include_router(document_router)
