@@ -7,7 +7,7 @@
     "fontFamily": "Poppins",
     "borderRadius": 16,
     "logo": "https://gantabyaa.com/gantabyaa-transparent-192.png",
-    "favicon": "https://gantabyaa.com/favicon.png",
+    "favicon": "https://gantabyaa.com/favicon.ico",
     "buttonStyle": "rounded",
     "defaultMode": "light"
   },
