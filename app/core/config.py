@@ -27,12 +27,13 @@ class Settings:
     DATABASE_URL = _env("DATABASE_URL")
 
     # Comma-separated frontend origins, for example:
-    # https://coochbehartravels.com,https://admin.coochbehartravels.com
+    # https://gantabyaa.com,https://admin.gantabyaa.com
     CORS_ORIGINS: tuple[str, ...] = tuple(
         origin.strip().rstrip("/")
         for origin in os.getenv(
             "CORS_ORIGINS",
-            "http://localhost:3000,http://localhost:5173",
+            "http://localhost:3000,http://localhost:5173,"
+            "https://admin.gantabyaa.com",
         ).split(",")
         if origin.strip()
     )
