@@ -13,18 +13,54 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import (
+    BookingStatus,
     FinancialTransactionCategory,
     FinancialTransactionStatus,
     FinancialTransactionType,
     PaymentMethod,
 )
 from app.models.account import Account
+from app.models.booking import Booking
 from app.models.financial_transaction import FinancialTransaction
 
 
 class FinancialTransactionService:
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    @staticmethod
+    def _booking_payment_amount(transaction: FinancialTransaction) -> Decimal:
+        if (
+            transaction.booking_id is not None
+            and transaction.transaction_type == FinancialTransactionType.INCOME
+            and transaction.category == FinancialTransactionCategory.BOOKING_PAYMENT
+            and transaction.status == FinancialTransactionStatus.COMPLETED
+        ):
+            return Decimal(transaction.amount)
+        return Decimal("0")
+
+    def _apply_booking_payment_deltas(self, deltas: dict[uuid.UUID, Decimal]) -> None:
+        payment_statuses = {
+            BookingStatus.CONFIRMED,
+            BookingStatus.PARTIALLY_PAID,
+            BookingStatus.FULLY_PAID,
+        }
+        for booking_id, delta in deltas.items():
+            if delta == 0:
+                continue
+            booking = self.db.query(Booking).filter(Booking.id == booking_id).with_for_update().one_or_none()
+            if booking is None:
+                continue
+
+            booking.paid_amount = max(Decimal("0"), booking.paid_amount + delta)
+            booking.due_amount = max(Decimal("0"), booking.total_amount - booking.paid_amount)
+            if booking.status in payment_statuses:
+                if booking.paid_amount == 0:
+                    booking.status = BookingStatus.CONFIRMED
+                elif booking.due_amount == 0:
+                    booking.status = BookingStatus.FULLY_PAID
+                else:
+                    booking.status = BookingStatus.PARTIALLY_PAID
 
     @staticmethod
     def normalize_transaction_type(value: str | None) -> FinancialTransactionType:
@@ -143,6 +179,9 @@ class FinancialTransactionService:
             status=self.normalize_status(getattr(payload, "status", None)),
         )
         self.db.add(transaction)
+        payment_amount = self._booking_payment_amount(transaction)
+        if transaction.booking_id is not None and payment_amount:
+            self._apply_booking_payment_deltas({transaction.booking_id: payment_amount})
         self.db.commit()
         self.db.refresh(transaction)
         return transaction
@@ -228,6 +267,8 @@ class FinancialTransactionService:
 
     def update_transaction(self, transaction_id: uuid.UUID, payload: Any, actor: Account) -> FinancialTransaction:
         transaction = self.get_transaction(transaction_id)
+        previous_booking_id = transaction.booking_id
+        previous_payment_amount = self._booking_payment_amount(transaction)
         if payload.amount is not None:
             amount = Decimal(str(payload.amount))
             if amount <= 0:
@@ -256,6 +297,16 @@ class FinancialTransactionService:
         if payload.reference is not None:
             transaction.reference = payload.reference
 
+        next_payment_amount = self._booking_payment_amount(transaction)
+        booking_payment_deltas: dict[uuid.UUID, Decimal] = {}
+        if previous_booking_id is not None and previous_payment_amount:
+            booking_payment_deltas[previous_booking_id] = -previous_payment_amount
+        if transaction.booking_id is not None and next_payment_amount:
+            booking_payment_deltas[transaction.booking_id] = (
+                booking_payment_deltas.get(transaction.booking_id, Decimal("0")) + next_payment_amount
+            )
+        self._apply_booking_payment_deltas(booking_payment_deltas)
+
         metadata = dict(transaction.metadata_ or {})
         if payload.vendor_id is not None:
             metadata["vendor_id"] = str(payload.vendor_id)
@@ -271,7 +322,10 @@ class FinancialTransactionService:
 
     def delete_transaction(self, transaction_id: uuid.UUID) -> None:
         transaction = self.get_transaction(transaction_id)
+        payment_amount = self._booking_payment_amount(transaction)
         transaction.status = FinancialTransactionStatus.CANCELLED
+        if transaction.booking_id is not None and payment_amount:
+            self._apply_booking_payment_deltas({transaction.booking_id: -payment_amount})
         self.db.commit()
 
     def get_summary(self, start_date: date | None = None, end_date: date | None = None) -> dict[str, Decimal | str | None]:

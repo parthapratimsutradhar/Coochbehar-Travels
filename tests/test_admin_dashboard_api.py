@@ -28,6 +28,7 @@ from app.models.base import Base
 from app.models.booking import Booking
 from app.models.destination import Destination
 from app.models.enquiry import Enquiry
+from app.models.financial_transaction import FinancialTransaction
 from app.models.hotel import Hotel
 from app.models.tour_package import TourPackage
 from app.models.vehicle import Vehicle
@@ -343,3 +344,100 @@ def test_dashboard_due_amount_and_outstanding_booking_filters(client, admin_user
         headers=headers,
     )
     assert invalid_filter_response.status_code == 422
+
+
+def test_admin_booking_payments_adjust_outstanding_balance_on_create_update_and_delete(
+    client, admin_user, db_session
+):
+    customer = Account(
+        account_code="CUST-PAYMENT-001",
+        name="Payment Customer",
+        email="payment-customer@example.com",
+        mobile="+919000000004",
+        role=AccountRole.CUSTOMER,
+        is_active=True,
+    )
+    db_session.add(customer)
+    db_session.flush()
+    booking = Booking(
+        booking_code="BK-PAYMENT-001",
+        customer_id=customer.id,
+        booking_type=TourType.DOMESTIC,
+        source=BookingSource.OFFLINE,
+        sales_account_id=admin_user.id,
+        status=BookingStatus.CONFIRMED,
+        adult_count=1,
+        child_count=0,
+        senior_count=0,
+        subtotal=50000,
+        discount_amount=0,
+        total_amount=50000,
+        paid_amount=0,
+        due_amount=50000,
+        created_by=admin_user.id,
+    )
+    db_session.add(booking)
+    db_session.commit()
+    headers = auth_header(admin_user)
+
+    for description, amount in (("First payment", "15000.00"), ("Second payment", "20000.00")):
+        response = client.post(
+            "/api/v1/admin/financial/transactions",
+            json={
+                "transaction_type": "INCOME",
+                "category": "booking_income",
+                "amount": amount,
+                "booking_id": str(booking.id),
+                "status": "COMPLETED",
+                "description": description,
+            },
+            headers=headers,
+        )
+        assert response.status_code == 201, response.text
+
+    transactions = db_session.query(FinancialTransaction).filter(
+        FinancialTransaction.booking_id == booking.id
+    ).all()
+    transaction_ids = {
+        transaction.description: str(transaction.id)
+        for transaction in transactions
+    }
+
+    outstanding_response = client.get(
+        "/api/v1/admin/financial/outstanding-bookings",
+        headers=headers,
+    )
+    assert outstanding_response.status_code == 200, outstanding_response.text
+    outstanding_booking = next(
+        item
+        for item in outstanding_response.json()["data"]
+        if item["booking_id"] == str(booking.id)
+    )
+    assert Decimal(outstanding_booking["paid_amount"]) == Decimal("35000")
+    assert Decimal(outstanding_booking["due_amount"]) == Decimal("15000")
+
+    update_response = client.put(
+        f"/api/v1/admin/financial/transactions/{transaction_ids['Second payment']}",
+        json={"amount": "25000.00"},
+        headers=headers,
+    )
+    assert update_response.status_code == 200, update_response.text
+
+    delete_response = client.delete(
+        f"/api/v1/admin/financial/transactions/{transaction_ids['First payment']}",
+        headers=headers,
+    )
+    assert delete_response.status_code == 200, delete_response.text
+
+    outstanding_response = client.get(
+        "/api/v1/admin/financial/outstanding-bookings",
+        headers=headers,
+    )
+    assert outstanding_response.status_code == 200, outstanding_response.text
+    outstanding_booking = next(
+        item
+        for item in outstanding_response.json()["data"]
+        if item["booking_id"] == str(booking.id)
+    )
+    assert Decimal(outstanding_booking["paid_amount"]) == Decimal("25000")
+    assert Decimal(outstanding_booking["due_amount"]) == Decimal("25000")
