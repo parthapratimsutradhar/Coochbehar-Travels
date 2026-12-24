@@ -76,6 +76,7 @@ SECTION_REGISTRY: dict[str, SectionTypeDefinition] = {
         section_schema=CategoryTabsSection,
         renderer="CategoryTabsSection",
         default_props={
+            "title": "Popular Categories",
             "items": [
                 {"title": "All Holidays", "subtitle": "Handcrafted Tours", "icon": "Compass", "link": "/tours"},
                 {"title": "Domestic Tours", "subtitle": "Incredible India", "icon": "MapPin", "link": "/tours?type=DOMESTIC"},

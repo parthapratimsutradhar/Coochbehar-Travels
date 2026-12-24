@@ -278,6 +278,7 @@ class CategoryItem(StrictModel):
 
 
 class CategoryTabsProps(StrictModel):
+    title: str = Field(default="Popular Categories", max_length=80)
     items: list[CategoryItem] = Field(min_length=1, max_length=6)
 
 
