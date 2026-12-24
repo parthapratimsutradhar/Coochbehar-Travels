@@ -85,9 +85,32 @@
       }
     },
     {
-      "id": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000009",
       "enabled": true,
       "order": 2,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "image_text",
+      "props": {
+        "eyebrow": "About Our Journey",
+        "title": "Travel should change the way you feel.",
+        "highlight": "feel.",
+        "body": "We create thoughtful journeys that bring you closer to the places, people, and moments that matter.",
+        "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
+        "imageAlt": "A scenic Gantabyaa travel journey",
+        "video": "",
+        "imageLabel": "Curated travel experiences",
+        "badges": [],
+        "actions": []
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "enabled": true,
+      "order": 3,
       "schedule": null,
       "devices": {
         "desktop": true,
@@ -105,7 +128,7 @@
     {
       "id": "00000000-0000-4000-8000-000000000006",
       "enabled": true,
-      "order": 4,
+      "order": 5,
       "schedule": null,
       "devices": {
         "desktop": true,
@@ -127,7 +150,7 @@
     {
       "id": "00000000-0000-4000-8000-000000000007",
       "enabled": true,
-      "order": 3,
+      "order": 4,
       "schedule": null,
       "devices": {
         "desktop": true,
@@ -149,7 +172,7 @@
     {
       "id": "00000000-0000-4000-8000-000000000008",
       "enabled": true,
-      "order": 5,
+      "order": 6,
       "schedule": null,
       "devices": {
         "desktop": true,
@@ -191,7 +214,7 @@
     {
       "id": "00000000-0000-4000-8000-000000000005",
       "enabled": true,
-      "order": 6,
+      "order": 7,
       "schedule": null,
       "devices": {
         "desktop": true,
