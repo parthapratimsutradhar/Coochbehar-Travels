@@ -96,6 +96,50 @@ def test_dynamic_sections_reject_unapproved_filters_and_bound_item_count():
     assert any("filters.query" in field for field in fields)
 
 
+def test_hero_opacity_values_are_bounded():
+    config = validate_home_page_config(
+        {
+            "version": 1,
+            "sections": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "hero",
+                    "order": 0,
+                    "props": {
+                        "heading": "Explore",
+                        "image": "/hero.jpg",
+                        "imageOpacity": 70,
+                        "overlayOpacity": 45,
+                    },
+                }
+            ],
+        }
+    )
+
+    assert config.sections[0].props.image_opacity == 70
+    assert config.sections[0].props.overlay_opacity == 45
+
+    with pytest.raises(HomePageConfigValidationError) as error:
+        validate_home_page_config(
+            {
+                "version": 1,
+                "sections": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "type": "hero",
+                        "order": 0,
+                        "props": {
+                            "heading": "Explore",
+                            "imageOpacity": 101,
+                        },
+                    }
+                ],
+            }
+        )
+
+    assert error.value.details[0]["field"] == "sections.0.props.imageOpacity"
+
+
 def test_rich_text_is_sanitized_and_relative_links_are_preserved():
     config = validate_home_page_config(
         {

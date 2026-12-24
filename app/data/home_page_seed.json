@@ -41,6 +41,8 @@
         "highlight": "Next Destination",
         "subtitle": "Thoughtfully planned domestic & international tours, customized itineraries, and unforgettable travel experiences.",
         "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
+        "imageOpacity": 55,
+        "overlayOpacity": 65,
         "searchEnabled": true,
         "popularDestinationsEnabled": true,
         "alignment": "center",

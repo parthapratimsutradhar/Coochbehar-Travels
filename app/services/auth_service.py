@@ -120,7 +120,7 @@ class AuthService:
         self,
         identifier: str,
         purpose: str = "LOGIN",
-    ) -> tuple[str, str, str, int, str | None, str, str]:
+    ) -> tuple[str, str, str, int, str | None]:
         """Generate and dispatch OTP for Admin / Staff user login."""
         cleaned, id_type = self.normalize_identifier(identifier)
 
@@ -149,7 +149,7 @@ class AuthService:
         )
 
         try:
-            returned_otp, delivery_identifier, delivery_type = self._dispatch_customer_otp(
+            returned_otp, _, _ = self._dispatch_customer_otp(
                 cleaned,
                 id_type,
                 raw_otp,
@@ -165,8 +165,6 @@ class AuthService:
             id_type,
             settings.OTP_EXPIRY_SECONDS,
             returned_otp,
-            delivery_identifier,
-            delivery_type,
         )
 
     def verify_admin_otp(

@@ -251,6 +251,8 @@ class HeroProps(StrictModel):
     highlight: str = Field(default="Next Destination", max_length=80)
     subtitle: str = Field(default="", max_length=500)
     image: str = Field(default="", max_length=1000)
+    image_opacity: int = Field(default=55, ge=0, le=100, alias="imageOpacity")
+    overlay_opacity: int = Field(default=65, ge=0, le=100, alias="overlayOpacity")
     search_enabled: bool = Field(default=True, alias="searchEnabled")
     popular_destinations_enabled: bool = Field(default=True, alias="popularDestinationsEnabled")
     alignment: Literal["left", "center"] = "center"
