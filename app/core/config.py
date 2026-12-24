@@ -68,9 +68,8 @@ class Settings:
     GOOGLE_CLIENT_ID_ENDUSER: str | None = (
         _env("GOOGLE_CLIENT_ID_ENDUSER") or _env("GOOGLE_CLIENT_ID_WEB")
     )
-    GOOGLE_CLIENT_ID_ANDROID_DEBUG: str | None = _env("GOOGLE_CLIENT_ID_ANDROID_DEBUG")
-    GOOGLE_CLIENT_ID_ANDROID_RELEASE: str | None = (
-        _env("GOOGLE_CLIENT_ID_ANDROID_RELEASE") or _env("GOOGLE_CLIENT_ID_ANDROID")
+    GOOGLE_CLIENT_ID_ANDROID: str | None = (
+        _env("GOOGLE_CLIENT_ID_ANDROID") or _env("GOOGLE_CLIENT_ID_ANDROID_RELEASE")
     )
 
     GOOGLE_CLIENT_IDS_ADMIN: tuple[str, ...] = tuple(
@@ -84,8 +83,7 @@ class Settings:
             client_id
             for client_id in (
                 GOOGLE_CLIENT_ID_ENDUSER,
-                GOOGLE_CLIENT_ID_ANDROID_DEBUG if IS_DEVELOPMENT else None,
-                GOOGLE_CLIENT_ID_ANDROID_RELEASE,
+                GOOGLE_CLIENT_ID_ANDROID,
             )
             if client_id
         )

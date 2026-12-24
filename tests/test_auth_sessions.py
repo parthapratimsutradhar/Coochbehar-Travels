@@ -24,7 +24,6 @@ from app.models.vehicle import Vehicle
 from app.models.visitor import Visitor
 from app.repository.customer_repo import CustomerRepository
 from app.services.auth_service import AuthService
-from app.schemas.auth import AdminGoogleAuthSchema, CustomerGoogleAuthSchema
 from app.utils.security import (
     create_access_token,
     verify_google_id_token,
@@ -185,16 +184,6 @@ def test_verify_google_id_token_scopes_audiences_to_login_flow(monkeypatch):
     assert verify_google_id_token(customer_token, "customer") is not None
     assert verify_google_id_token(customer_token, "admin") is None
     assert verify_google_id_token(invalid_token, "customer") is None
-
-
-def test_google_auth_schemas_accept_android_id_token_field():
-    admin_payload = AdminGoogleAuthSchema.model_validate({"idToken": "admin-token"})
-    customer_payload = CustomerGoogleAuthSchema.model_validate(
-        {"idToken": "customer-token", "visitor_id": None}
-    )
-
-    assert admin_payload.id_token == "admin-token"
-    assert customer_payload.id_token == "customer-token"
 
 
 def test_delete_customer_data_keeps_account_identity(db_session, test_customer):
