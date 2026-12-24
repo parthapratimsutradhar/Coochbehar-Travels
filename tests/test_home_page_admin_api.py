@@ -52,6 +52,23 @@ def test_default_config_endpoint_returns_canonical_seed(client):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["data"] == load_seed_home_page_config()
+    journey = next(
+        section
+        for section in response.json()["data"]["sections"]
+        if section["type"] == "image_text"
+    )
+    assert journey["props"] == {
+        "eyebrow": "About Our Journey",
+        "title": "Travel should change the way you feel.",
+        "highlight": "feel.",
+        "body": "We create thoughtful journeys that bring you closer to the places, people, and moments that matter.",
+        "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
+        "imageAlt": "A scenic Gantabyaa travel journey",
+        "video": "",
+        "imageLabel": "Curated travel experiences",
+        "badges": [],
+        "actions": [],
+    }
 
 
 @pytest.fixture
