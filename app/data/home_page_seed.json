@@ -16,6 +16,14 @@
     "description": "Explore curated domestic and international tours from Gantabyaa, including Kashmir, Kerala, Bhutan, Thailand, and personalized holiday packages.",
     "ogImage": "https://gantabyaa.com/gantabyaa_og.png"
   },
+  "heroImages": {
+    "tours": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
+    "destinations": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
+    "wishlist": "https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=2000&q=90",
+    "referrals": "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=2000&q=90",
+    "invite": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
+    "leaderboard": "/hero-landscape.svg"
+  },
   "sections": [
     {
       "id": "00000000-0000-4000-8000-000000000001",

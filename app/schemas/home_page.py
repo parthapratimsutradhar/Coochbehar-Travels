@@ -192,6 +192,21 @@ class ThemeConfig(StrictModel):
         return self
 
 
+class HeroImagesConfig(StrictModel):
+    tours: str = Field(default="", max_length=1000)
+    destinations: str = Field(default="", max_length=1000)
+    wishlist: str = Field(default="", max_length=1000)
+    referrals: str = Field(default="", max_length=1000)
+    invite: str = Field(default="", max_length=1000)
+    leaderboard: str = Field(default="", max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_asset_urls(self):
+        for field_name in type(self).model_fields:
+            setattr(self, field_name, validate_url(getattr(self, field_name)) or "")
+        return self
+
+
 class SeoConfig(StrictModel):
     title: str = Field(default="Gantabyaa | India Tour Packages & Travel Experiences", max_length=120)
     description: str = Field(
@@ -446,6 +461,10 @@ class HomePageConfig(StrictModel):
     version: Literal[1] = 1
     theme: ThemeConfig = Field(default_factory=ThemeConfig)
     seo: SeoConfig = Field(default_factory=SeoConfig)
+    hero_images: HeroImagesConfig = Field(
+        default_factory=HeroImagesConfig,
+        alias="heroImages",
+    )
     sections: list[HomePageSectionUnion] = Field(max_length=MAX_SECTIONS)
 
     @model_validator(mode="before")

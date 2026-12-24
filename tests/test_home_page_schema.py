@@ -54,6 +54,34 @@ def test_seed_config_matches_bundled_client_copy_when_present():
     assert len(server_seed["sections"]) == 10
 
 
+def test_hero_image_config_is_validated_and_defaults_for_existing_configs():
+    config = validate_home_page_config(
+        {
+            "version": 1,
+            "sections": [],
+            "heroImages": {
+                "tours": "https://example.com/tours.jpg",
+                "destinations": "/destinations.jpg",
+            },
+        }
+    )
+
+    assert config.hero_images.tours == "https://example.com/tours.jpg"
+    assert config.hero_images.destinations == "/destinations.jpg"
+    assert config.hero_images.leaderboard == ""
+
+    with pytest.raises(HomePageConfigValidationError) as error:
+        validate_home_page_config(
+            {
+                "version": 1,
+                "sections": [],
+                "heroImages": {"tours": "javascript:alert(1)"},
+            }
+        )
+
+    assert error.value.details[0]["field"] == "heroImages.tours"
+
+
 def test_dynamic_sections_reject_unapproved_filters_and_bound_item_count():
     with pytest.raises(HomePageConfigValidationError) as error:
         validate_home_page_config(
