@@ -84,7 +84,7 @@ class Settings:
             client_id
             for client_id in (
                 GOOGLE_CLIENT_ID_ENDUSER,
-                GOOGLE_CLIENT_ID_ANDROID_DEBUG,
+                GOOGLE_CLIENT_ID_ANDROID_DEBUG if IS_DEVELOPMENT else None,
                 GOOGLE_CLIENT_ID_ANDROID_RELEASE,
             )
             if client_id

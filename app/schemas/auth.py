@@ -58,7 +58,11 @@ class AdminOtpVerifySchema(SchemaBase):
 class AdminGoogleAuthSchema(SchemaBase):
     """Admin Google OAuth — no visitor tracking."""
 
-    id_token: str = Field(..., description="Google ID Token issued by Google Identity Services")
+    id_token: str = Field(
+        ...,
+        validation_alias=AliasChoices("id_token", "idToken"),
+        description="Google ID Token issued by Google Identity Services",
+    )
 
 
 # ── Customer / Enduser Schemas ─────────────────────────────────────────
@@ -127,7 +131,11 @@ class CustomerOtpVerifySchema(SchemaBase):
 class CustomerGoogleAuthSchema(SchemaBase):
     """Customer Google OAuth — includes visitor_id for telemetry linking."""
 
-    id_token: str = Field(..., description="Google ID Token issued by Google Identity Services")
+    id_token: str = Field(
+        ...,
+        validation_alias=AliasChoices("id_token", "idToken"),
+        description="Google ID Token issued by Google Identity Services",
+    )
     visitor_id: UUID | None = Field(default=None, description="Optional visitor UUID to link telemetry")
     referral_code: str | None = Field(
         default=None,
