@@ -195,6 +195,7 @@ class ThemeConfig(StrictModel):
 class HeroImagesConfig(StrictModel):
     tours: str = Field(default="", max_length=1000)
     destinations: str = Field(default="", max_length=1000)
+    contact: str = Field(default="", max_length=1000)
     wishlist: str = Field(default="", max_length=1000)
     referrals: str = Field(default="", max_length=1000)
     invite: str = Field(default="", max_length=1000)
