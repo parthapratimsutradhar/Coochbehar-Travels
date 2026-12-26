@@ -20,6 +20,12 @@ class HomePageVersionActionRequest(BaseModel):
     row_version: int = Field(ge=1, alias="rowVersion")
 
 
+class HomePageVersionsDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_ids: list[uuid.UUID] = Field(min_length=1, max_length=100, alias="versionIds")
+
+
 class HomePageDraftResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 

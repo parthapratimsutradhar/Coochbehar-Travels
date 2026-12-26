@@ -245,10 +245,25 @@ class HomePageService:
         ).all()
         return versions, total
 
-    def delete_archived_versions(self, *, current_user: Account) -> int:
+    def delete_archived_versions(
+        self,
+        *,
+        version_ids: list[uuid.UUID],
+        current_user: Account,
+    ) -> int:
+        requested_ids = set(version_ids)
         archived_versions = self.db.scalars(
-            select(HomePageVersion).where(HomePageVersion.status == "archived")
+            select(HomePageVersion)
+            .where(HomePageVersion.id.in_(requested_ids))
+            .with_for_update()
         ).all()
+        if len(archived_versions) != len(requested_ids) or any(
+            version.status != "archived" for version in archived_versions
+        ):
+            raise self._conflict(
+                "One or more selected versions are no longer archived. Refresh version history and try again."
+            )
+
         for version in archived_versions:
             AuditRepository(self.db).add_change(
                 account_id=current_user.id,
@@ -259,9 +274,6 @@ class HomePageService:
                 new_values={},
             )
             self.db.delete(version)
-
-        if not archived_versions:
-            return 0
 
         try:
             self.db.commit()

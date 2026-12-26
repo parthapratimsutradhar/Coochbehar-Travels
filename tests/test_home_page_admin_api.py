@@ -181,36 +181,60 @@ def test_draft_isolation_publish_archive_restore_and_audit(client):
 
 def test_bulk_delete_archived_versions_preserves_draft_and_published(client):
     test_client, test_session, actor = client
-    archived_ids = [uuid4(), uuid4()]
+    archived_ids = [uuid4(), uuid4(), uuid4()]
     published_id = uuid4()
     draft_id = uuid4()
     with test_session() as db:
         db.add_all([
             HomePageVersion(id=archived_ids[0], status="archived", config=_config("#111111")),
             HomePageVersion(id=archived_ids[1], status="archived", config=_config("#222222")),
+            HomePageVersion(id=archived_ids[2], status="archived", config=_config("#555555")),
             HomePageVersion(id=published_id, status="published", config=_config("#333333")),
             HomePageVersion(id=draft_id, status="draft", config=_config("#444444")),
         ])
         db.commit()
 
     actor["user"] = _account(AccountRole.STAFF)
-    staff_response = test_client.delete("/api/v1/admin/home-page/versions/archived")
+    payload = {"versionIds": [str(archived_ids[0]), str(archived_ids[1])]}
+    staff_response = test_client.request(
+        "DELETE",
+        "/api/v1/admin/home-page/versions",
+        json=payload,
+    )
     assert staff_response.status_code == 403
 
     actor["user"] = _account(AccountRole.ADMIN)
-    response = test_client.delete("/api/v1/admin/home-page/versions/archived")
+    protected_response = test_client.request(
+        "DELETE",
+        "/api/v1/admin/home-page/versions",
+        json={"versionIds": [str(published_id)]},
+    )
+    assert protected_response.status_code == 409
+    oversized_response = test_client.request(
+        "DELETE",
+        "/api/v1/admin/home-page/versions",
+        json={"versionIds": [str(uuid4()) for _ in range(101)]},
+    )
+    assert oversized_response.status_code == 422
+
+    response = test_client.request(
+        "DELETE",
+        "/api/v1/admin/home-page/versions",
+        json=payload,
+    )
 
     assert response.status_code == 200
     assert response.json()["data"]["deletedCount"] == 2
     with test_session() as db:
         assert db.get(HomePageVersion, archived_ids[0]) is None
         assert db.get(HomePageVersion, archived_ids[1]) is None
+        assert db.get(HomePageVersion, archived_ids[2]).status == "archived"
         assert db.get(HomePageVersion, published_id).status == "published"
         assert db.get(HomePageVersion, draft_id).status == "draft"
         deleted_audits = db.scalars(
             select(AuditLog).where(AuditLog.action == "DELETE")
         ).all()
-        assert {audit.entity_id for audit in deleted_audits} == set(archived_ids)
+        assert {audit.entity_id for audit in deleted_audits} == set(archived_ids[:2])
 
 
 def test_invalid_config_returns_precise_paths_and_rejects_unknown_dynamic_filters(client):
