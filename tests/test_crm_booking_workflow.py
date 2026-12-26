@@ -1726,6 +1726,154 @@ def test_booking_payment_routes_record_list_and_prevent_duplicate_posts(
     assert missing_history.status_code == 404
 
 
+def test_booking_detail_reconciles_paid_and_due_amounts_with_completed_payments(
+    client,
+    superadmin_auth_header,
+    test_customer,
+    db_session,
+):
+    booking = Booking(
+        booking_code="BK-PAY-RECONCILE-01",
+        customer_id=test_customer.id,
+        booking_type=TourType.DOMESTIC,
+        source=BookingSource.OFFLINE,
+        status=BookingStatus.PARTIALLY_PAID,
+        adult_count=3,
+        child_count=0,
+        senior_count=0,
+        subtotal=Decimal("78000.00"),
+        discount_amount=Decimal("0.00"),
+        total_amount=Decimal("78000.00"),
+        paid_amount=Decimal("15000.00"),
+        due_amount=Decimal("63000.00"),
+        created_by=test_customer.id,
+    )
+    db_session.add(booking)
+    db_session.flush()
+    transactions = [
+        FinancialTransaction(
+            transaction_code=f"FT-RECONCILE-{index}",
+            transaction_type=FinancialTransactionType.INCOME,
+            status=transaction_status,
+            booking_id=booking.id,
+            amount=amount,
+            currency="INR",
+            payment_method=PaymentMethod.CASH,
+            category=FinancialTransactionCategory.BOOKING_PAYMENT,
+            transaction_date=datetime(2026, 12, 24, 10, index, tzinfo=timezone.utc),
+        )
+        for index, amount, transaction_status in (
+            (1, Decimal("15000.00"), FinancialTransactionStatus.COMPLETED),
+            (2, Decimal("20000.00"), FinancialTransactionStatus.COMPLETED),
+            (3, Decimal("5000.00"), FinancialTransactionStatus.PENDING),
+        )
+    ]
+    db_session.add_all(transactions)
+    db_session.commit()
+
+    response = client.get(
+        f"/api/v1/admin/bookings/{booking.id}",
+        headers=superadmin_auth_header,
+    )
+
+    assert response.status_code == 200, response.text
+    booking_data = response.json()["data"]
+    assert booking_data["paid_amount"] == "35000.00"
+    assert booking_data["due_amount"] == "43000.00"
+    assert booking_data["status"] == BookingStatus.PARTIALLY_PAID.value
+
+    invoice_response = client.get(
+        f"/api/v1/admin/bookings/{booking.id}/invoice.pdf",
+        headers=superadmin_auth_header,
+    )
+    assert invoice_response.status_code == 200, invoice_response.text
+    invoice_text = "\n".join(
+        page.extract_text() or ""
+        for page in PdfReader(BytesIO(invoice_response.content)).pages
+    )
+    assert "INR 35,000.00" in invoice_text
+    assert "INR 43,000.00" in invoice_text
+
+    for payment, amount, other_reference in (
+        (transactions[0], "INR 15,000.00", "FT-RECONCILE-2"),
+        (transactions[1], "INR 20,000.00", "FT-RECONCILE-1"),
+    ):
+        receipt_response = client.get(
+            f"/api/v1/admin/bookings/{booking.id}/payments/{payment.id}/receipt.pdf",
+            headers=superadmin_auth_header,
+        )
+        assert receipt_response.status_code == 200, receipt_response.text
+        assert receipt_response.headers["content-type"].startswith("application/pdf")
+        receipt_text = "\n".join(
+            page.extract_text() or ""
+            for page in PdfReader(BytesIO(receipt_response.content)).pages
+        )
+        assert amount in receipt_text
+        assert payment.transaction_code in receipt_text
+        assert other_reference not in receipt_text
+
+    pending_receipt_response = client.get(
+        f"/api/v1/admin/bookings/{booking.id}/payments/{transactions[2].id}/receipt.pdf",
+        headers=superadmin_auth_header,
+    )
+    assert pending_receipt_response.status_code == 409
+
+    financial_payment_response = client.post(
+        "/api/v1/admin/financial/transactions",
+        headers=superadmin_auth_header,
+        json={
+            "transaction_type": "BOOKING_PAYMENT",
+            "category": "booking_income",
+            "booking_id": str(booking.id),
+            "amount": "5000.00",
+            "currency": "INR",
+            "status": "COMPLETED",
+        },
+    )
+    assert financial_payment_response.status_code == 201, financial_payment_response.text
+    financial_payments = client.get(
+        f"/api/v1/admin/financial/transactions?booking_id={booking.id}",
+        headers=superadmin_auth_header,
+    )
+    assert financial_payments.status_code == 200, financial_payments.text
+    financial_payment_id = next(
+        payment["id"]
+        for payment in financial_payments.json()["data"]
+        if payment["amount"] == "5000.00"
+    )
+    updated_booking = client.get(
+        f"/api/v1/admin/bookings/{booking.id}",
+        headers=superadmin_auth_header,
+    ).json()["data"]
+    assert updated_booking["paid_amount"] == "40000.00"
+    assert updated_booking["due_amount"] == "38000.00"
+
+    update_payment_response = client.put(
+        f"/api/v1/admin/financial/transactions/{financial_payment_id}",
+        headers=superadmin_auth_header,
+        json={"amount": "6000.00"},
+    )
+    assert update_payment_response.status_code == 200, update_payment_response.text
+    updated_booking = client.get(
+        f"/api/v1/admin/bookings/{booking.id}",
+        headers=superadmin_auth_header,
+    ).json()["data"]
+    assert updated_booking["paid_amount"] == "41000.00"
+    assert updated_booking["due_amount"] == "37000.00"
+
+    delete_payment_response = client.delete(
+        f"/api/v1/admin/financial/transactions/{financial_payment_id}",
+        headers=superadmin_auth_header,
+    )
+    assert delete_payment_response.status_code == 200, delete_payment_response.text
+    updated_booking = client.get(
+        f"/api/v1/admin/bookings/{booking.id}",
+        headers=superadmin_auth_header,
+    ).json()["data"]
+    assert updated_booking["paid_amount"] == "35000.00"
+    assert updated_booking["due_amount"] == "43000.00"
+
+
 def test_booking_payment_history_is_bounded_under_load(
     client,
     superadmin_auth_header,

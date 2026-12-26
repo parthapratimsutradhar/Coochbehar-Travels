@@ -15,6 +15,7 @@ from app.repository.booking_repo import BookingRepository
 from app.schemas.payment import BookingPaymentCreate
 from app.models.financial_transaction import FinancialTransaction
 from app.services.financial_service import FinancialService
+from app.services.financial_transaction_service import FinancialTransactionService
 
 
 class PaymentService:
@@ -63,7 +64,7 @@ class PaymentService:
 
         # Update booking paid and due amounts
         if payment.status == FinancialTransactionStatus.COMPLETED:
-            self.booking_repo.update_financials(booking, payment.amount, commit=False)
+            FinancialTransactionService(self.db).reconcile_booking_financials({booking.id})
             from app.services.tour_points_service import TourPointsService
             TourPointsService(self.db).award_booking_points(booking)
 
@@ -103,6 +104,14 @@ class PaymentService:
         if self.booking_repo.get_by_id(booking_id) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
         return self._booking_payments_query(booking_id).all()
+
+    def get_booking_payment(self, booking_id: uuid.UUID, payment_id: uuid.UUID) -> FinancialTransaction:
+        payment = self._booking_payments_query(booking_id).filter(
+            FinancialTransaction.id == payment_id,
+        ).one_or_none()
+        if payment is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking payment not found.")
+        return payment
 
     def _booking_payments_query(self, booking_id: uuid.UUID):
         return (

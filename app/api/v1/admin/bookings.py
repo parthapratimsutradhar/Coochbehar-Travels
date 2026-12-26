@@ -246,6 +246,28 @@ def list_booking_payments(
     )
 
 
+@router.get(
+    "/{booking_id}/payments/{payment_id}/receipt.pdf",
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    summary="Download the receipt for one completed booking payment",
+)
+def download_booking_payment_receipt(
+    booking_id: uuid.UUID,
+    payment_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+) -> Response:
+    del current_user
+    receipt_name, pdf_content = BookingService(db).render_booking_payment_receipt_pdf(booking_id, payment_id)
+    return Response(
+        content=pdf_content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{receipt_name}.pdf"',
+        },
+    )
+
+
 @router.post(
     "/{booking_id}/payments",
     response_model=SuccessResponse[BookingPaymentResponse],

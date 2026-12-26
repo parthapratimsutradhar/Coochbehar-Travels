@@ -3,13 +3,13 @@ import io
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Iterable
 
 from fastapi import HTTPException, Response, status
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy import or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import (
@@ -39,20 +39,45 @@ class FinancialTransactionService:
             return Decimal(transaction.amount)
         return Decimal("0")
 
-    def _apply_booking_payment_deltas(self, deltas: dict[uuid.UUID, Decimal]) -> None:
+    def reconcile_booking_financials(
+        self,
+        booking_ids: Iterable[uuid.UUID],
+        *,
+        commit: bool = False,
+    ) -> None:
         payment_statuses = {
             BookingStatus.CONFIRMED,
             BookingStatus.PARTIALLY_PAID,
             BookingStatus.FULLY_PAID,
         }
-        for booking_id, delta in deltas.items():
-            if delta == 0:
-                continue
+        for booking_id in set(booking_ids):
             booking = self.db.query(Booking).filter(Booking.id == booking_id).with_for_update().one_or_none()
             if booking is None:
                 continue
 
-            booking.paid_amount = max(Decimal("0"), booking.paid_amount + delta)
+            payment_count, completed_payment_total = self.db.query(
+                func.count(FinancialTransaction.id),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                FinancialTransaction.status == FinancialTransactionStatus.COMPLETED,
+                                FinancialTransaction.amount,
+                            ),
+                            else_=Decimal("0"),
+                        )
+                    ),
+                    Decimal("0"),
+                ),
+            ).filter(
+                FinancialTransaction.booking_id == booking_id,
+                FinancialTransaction.transaction_type == FinancialTransactionType.INCOME,
+                FinancialTransaction.category == FinancialTransactionCategory.BOOKING_PAYMENT,
+            ).one()
+            if payment_count:
+                booking.paid_amount = max(Decimal("0"), Decimal(str(completed_payment_total or 0)))
+            else:
+                booking.paid_amount = max(Decimal("0"), Decimal(str(booking.paid_amount or 0)))
             booking.due_amount = max(Decimal("0"), booking.total_amount - booking.paid_amount)
             if booking.status in payment_statuses:
                 if booking.paid_amount == 0:
@@ -61,6 +86,8 @@ class FinancialTransactionService:
                     booking.status = BookingStatus.FULLY_PAID
                 else:
                     booking.status = BookingStatus.PARTIALLY_PAID
+        if commit:
+            self.db.commit()
 
     @staticmethod
     def normalize_transaction_type(value: str | None) -> FinancialTransactionType:
@@ -181,7 +208,8 @@ class FinancialTransactionService:
         self.db.add(transaction)
         payment_amount = self._booking_payment_amount(transaction)
         if transaction.booking_id is not None and payment_amount:
-            self._apply_booking_payment_deltas({transaction.booking_id: payment_amount})
+            self.db.flush()
+            self.reconcile_booking_financials({transaction.booking_id})
         self.db.commit()
         self.db.refresh(transaction)
         return transaction
@@ -298,14 +326,13 @@ class FinancialTransactionService:
             transaction.reference = payload.reference
 
         next_payment_amount = self._booking_payment_amount(transaction)
-        booking_payment_deltas: dict[uuid.UUID, Decimal] = {}
+        booking_ids_to_reconcile: set[uuid.UUID] = set()
         if previous_booking_id is not None and previous_payment_amount:
-            booking_payment_deltas[previous_booking_id] = -previous_payment_amount
+            booking_ids_to_reconcile.add(previous_booking_id)
         if transaction.booking_id is not None and next_payment_amount:
-            booking_payment_deltas[transaction.booking_id] = (
-                booking_payment_deltas.get(transaction.booking_id, Decimal("0")) + next_payment_amount
-            )
-        self._apply_booking_payment_deltas(booking_payment_deltas)
+            booking_ids_to_reconcile.add(transaction.booking_id)
+        if booking_ids_to_reconcile:
+            self.reconcile_booking_financials(booking_ids_to_reconcile)
 
         metadata = dict(transaction.metadata_ or {})
         if payload.vendor_id is not None:
@@ -325,7 +352,7 @@ class FinancialTransactionService:
         payment_amount = self._booking_payment_amount(transaction)
         transaction.status = FinancialTransactionStatus.CANCELLED
         if transaction.booking_id is not None and payment_amount:
-            self._apply_booking_payment_deltas({transaction.booking_id: -payment_amount})
+            self.reconcile_booking_financials({transaction.booking_id})
         self.db.commit()
 
     def get_summary(self, start_date: date | None = None, end_date: date | None = None) -> dict[str, Decimal | str | None]:

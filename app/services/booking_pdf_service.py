@@ -642,6 +642,74 @@ def build_booking_invoice_pdf(booking: Booking, payments: list[Any]) -> bytes:
     return buffer.getvalue()
 
 
+def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=12 * mm,
+        bottomMargin=14 * mm,
+        title=f"Payment Receipt {booking.booking_code}",
+        author="Coochbehar Travels",
+    )
+    _, title, section, body, small, _ = _styles()
+    customer = getattr(booking, "customer", None)
+    package = getattr(booking, "package", None)
+    transaction_reference = (
+        getattr(payment, "gateway_transaction_id", None)
+        or getattr(payment, "reference", None)
+        or getattr(payment, "transaction_code", None)
+    )
+    currency = _text(getattr(payment, "currency", None) or "INR")
+    amount = _money(getattr(payment, "amount", 0))
+    total_amount = _money(getattr(booking, "total_amount", 0))
+    paid_amount = _money(getattr(booking, "paid_amount", 0))
+    due_amount = _money(getattr(booking, "due_amount", 0))
+
+    story = [
+        _voucher_header("PAYMENT RECEIPT", title, body),
+        Spacer(1, 4 * mm),
+        _table(
+            _voucher_label_rows([
+                ("Receipt number", getattr(payment, "transaction_code", None) or getattr(payment, "id", "")),
+                ("Receipt date", _date(datetime.now().date())),
+                ("Booking reference", booking.booking_code),
+                ("Customer", getattr(customer, "name", "")),
+                ("Email", getattr(customer, "email", "")),
+                ("Mobile", getattr(customer, "mobile", "")),
+                ("Package", getattr(package, "title", "") or _text(getattr(booking, "booking_type", ""))),
+            ], small, body),
+            [52 * mm, 122 * mm],
+        ),
+        Paragraph("PAYMENT DETAILS", section),
+        _table(
+            _voucher_label_rows([
+                ("Amount received", f"{currency} {amount}"),
+                ("Payment date", _date(getattr(payment, "transaction_date", None))),
+                ("Payment method", _text(getattr(payment, "payment_method", ""))),
+                ("Payment status", _text(getattr(payment, "status", ""))),
+                ("Transaction reference", transaction_reference),
+                ("Notes", getattr(payment, "description", None)),
+            ], small, body),
+            [52 * mm, 122 * mm],
+        ),
+        Spacer(1, 4 * mm),
+        Paragraph("BOOKING BALANCE", section),
+        _table(
+            _voucher_label_rows([
+                ("Booking total", f"INR {total_amount}"),
+                ("Paid to date", f"INR {paid_amount}"),
+                ("Balance due", f"INR {due_amount}"),
+            ], small, body),
+            [52 * mm, 122 * mm],
+        ),
+    ]
+    document.build(story)
+    return buffer.getvalue()
+
+
 async def generate_and_upload_booking_pdf(booking: Booking) -> dict[str, Any]:
     return await upload_content_to_cdn(
         content=build_booking_pdf(booking),

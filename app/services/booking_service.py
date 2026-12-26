@@ -4,7 +4,16 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.enums import BookingSource, BookingStatus, CostItemType, EnquiryStatus, LeadSource, PaymentStatus, TourType
+from app.core.enums import (
+    BookingSource,
+    BookingStatus,
+    CostItemType,
+    EnquiryStatus,
+    FinancialTransactionStatus,
+    LeadSource,
+    PaymentStatus,
+    TourType,
+)
 from app.models.account import Account
 from app.models.booking import Booking
 from app.models.enquiry import Enquiry
@@ -15,10 +24,12 @@ from app.models.destination import Destination
 from app.repository.booking_repo import BookingRepository
 from app.repository.customer_repo import CustomerRepository
 from app.services.financial_service import FinancialService
+from app.services.financial_transaction_service import FinancialTransactionService
 from app.services.socket_service import emit_enquiry_status_updated
 from app.email.service import EmailService
 from app.email.templates.booking import render_booking_email
 from app.services.booking_pdf_service import (
+    build_booking_payment_receipt_pdf,
     build_booking_pdf,
     build_booking_invoice_pdf,
     build_booking_voucher_pdf,
@@ -396,6 +407,7 @@ class BookingService:
         booking = self.get_booking(booking_id)
         if customer_id is not None and booking.customer_id != customer_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+        FinancialTransactionService(self.db).reconcile_booking_financials({booking.id}, commit=True)
         costs = list(booking.trip_items)
         total_costs = sum((c.total_price for c in costs), Decimal(0))
         gross_profit = booking.total_amount - total_costs
@@ -518,8 +530,25 @@ class BookingService:
 
     def render_booking_invoice_pdf(self, booking_id: uuid.UUID) -> tuple[str, bytes]:
         booking = self.get_booking(booking_id)
+        FinancialTransactionService(self.db).reconcile_booking_financials({booking.id}, commit=True)
         payments = PaymentService(self.db).get_all_booking_payments(booking_id)
         return booking.booking_code, build_booking_invoice_pdf(booking, payments)
+
+    def render_booking_payment_receipt_pdf(
+        self,
+        booking_id: uuid.UUID,
+        payment_id: uuid.UUID,
+    ) -> tuple[str, bytes]:
+        booking = self.get_booking(booking_id)
+        FinancialTransactionService(self.db).reconcile_booking_financials({booking.id}, commit=True)
+        payment = PaymentService(self.db).get_booking_payment(booking_id, payment_id)
+        if payment.status != FinancialTransactionStatus.COMPLETED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A receipt is available only for completed booking payments.",
+            )
+        receipt_name = f"{booking.booking_code}-payment-{payment.transaction_code}-receipt"
+        return receipt_name, build_booking_payment_receipt_pdf(booking, payment)
 
     def render_booking_voucher_pdf(self, booking_id: uuid.UUID, voucher_type: str) -> tuple[str, bytes]:
         if voucher_type not in {"hotel", "vehicle"}:
