@@ -1,4 +1,6 @@
 import uuid
+from typing import Any
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -21,6 +23,12 @@ class PaymentService:
         self.booking_repo = BookingRepository(db)
 
     def record_payment(self, payload: BookingPaymentCreate, recorded_by: Account) -> FinancialTransaction:
+        transaction_type = getattr(payload.transaction_type, "value", payload.transaction_type)
+        if str(transaction_type).strip().upper() not in {"INCOME", "PAYMENT"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Only payment transactions can be recorded through this endpoint.",
+            )
         booking = self.booking_repo.get_by_id(payload.booking_id)
         if not booking:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
@@ -31,6 +39,11 @@ class PaymentService:
                 FinancialTransaction.external_reference == external_reference,
             ).one_or_none()
             if existing is not None:
+                if existing.booking_id != booking.id:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="This payment transaction is already linked to another booking.",
+                    )
                 return existing
         self.db.commit()
         payment = FinancialService(self.db).record_booking_payment(
@@ -65,14 +78,39 @@ class PaymentService:
 
         return payment
 
-    def list_booking_payments(self, booking_id: uuid.UUID) -> list[FinancialTransaction]:
-        return list(
+    def list_booking_payments(
+        self,
+        booking_id: uuid.UUID,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict[str, Any]:
+        if self.booking_repo.get_by_id(booking_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+
+        query = self._booking_payments_query(booking_id)
+        total_items = query.count()
+        items = query.offset((page - 1) * page_size).limit(page_size).all()
+        return {
+            "items": items,
+            "page": page,
+            "page_size": page_size,
+            "total_items": total_items,
+            "total_pages": (total_items + page_size - 1) // page_size if total_items else 0,
+        }
+
+    def get_all_booking_payments(self, booking_id: uuid.UUID) -> list[FinancialTransaction]:
+        if self.booking_repo.get_by_id(booking_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+        return self._booking_payments_query(booking_id).all()
+
+    def _booking_payments_query(self, booking_id: uuid.UUID):
+        return (
             self.db.query(FinancialTransaction)
             .filter(
                 FinancialTransaction.booking_id == booking_id,
                 FinancialTransaction.transaction_type == FinancialTransactionType.INCOME,
                 FinancialTransaction.category == FinancialTransactionCategory.BOOKING_PAYMENT,
             )
-            .order_by(FinancialTransaction.created_at.desc())
-            .all()
+            .order_by(FinancialTransaction.transaction_date.desc(), FinancialTransaction.created_at.desc())
         )

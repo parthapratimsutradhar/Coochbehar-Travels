@@ -9,7 +9,11 @@ from fastapi import HTTPException
 from pypdf import PdfReader
 
 from app.core.enums import CostItemType
-from app.services.booking_pdf_service import build_booking_pdf, build_booking_voucher_pdf
+from app.services.booking_pdf_service import (
+    build_booking_invoice_pdf,
+    build_booking_pdf,
+    build_booking_voucher_pdf,
+)
 from app.services.booking_service import BookingService
 from app.services.quotation_service import QuotationService
 
@@ -133,6 +137,32 @@ def test_booking_pdf_includes_available_separate_voucher_sections():
 
     assert "FIT HOTEL CONFIRMATION VOUCHER" in text
     assert "FIT VEHICLE CONFIRMATION VOUCHER" in text
+
+
+def test_booking_invoice_includes_totals_and_recorded_payments():
+    booking = _booking()
+    booking.paid_amount = Decimal("3000.00")
+    booking.due_amount = Decimal("17000.00")
+    booking.departure_date = datetime(2026, 12, 1)
+    booking.return_date = datetime(2026, 12, 3)
+    payment = SimpleNamespace(
+        transaction_date=datetime(2026, 11, 15),
+        amount=Decimal("3000.00"),
+        payment_method="UPI",
+        status="COMPLETED",
+        gateway_transaction_id="UPI-TXN-001",
+        description="Advance deposit",
+    )
+
+    text = _pdf_text(build_booking_invoice_pdf(booking, [payment]))
+
+    assert "BOOKING INVOICE" in text
+    assert "BK-VOUCHER-001" in text
+    assert "INR 20,000.00" in text
+    assert "INR 3,000.00" in text
+    assert "INR 17,000.00" in text
+    assert "UPI-TXN-001" in text
+    assert "Advance deposit" in text
 
 
 def test_booking_voucher_download_returns_not_found_when_type_is_missing():

@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin_or_staff
@@ -21,6 +21,7 @@ from app.schemas.booking import (
     OfflineBookingCreate,
 )
 from app.schemas.pagination import PaginatedResponse, PaginationMeta
+from app.schemas.payment import BookingPaymentCreate, BookingPaymentResponse, payment_response
 from app.schemas.quotation import (
     QuotationHotelCreate,
     QuotationHotelResponse,
@@ -29,6 +30,7 @@ from app.schemas.quotation import (
 )
 from app.schemas.response import ActionResponse, ErrorResponse, SuccessResponse
 from app.services.booking_service import BookingService
+from app.services.payment_service import PaymentService
 
 
 router = APIRouter(prefix="/admin/bookings", tags=["Admin - Bookings"])
@@ -137,6 +139,27 @@ def download_booking_pdf(
 
 
 @router.get(
+    "/{booking_id}/invoice.pdf",
+    responses={404: {"model": ErrorResponse}},
+    summary="Download a booking invoice with its payment history",
+)
+def download_booking_invoice(
+    booking_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+) -> Response:
+    del current_user
+    booking_code, pdf_content = BookingService(db).render_booking_invoice_pdf(booking_id)
+    return Response(
+        content=pdf_content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{booking_code}-invoice.pdf"',
+        },
+    )
+
+
+@router.get(
     "/{booking_id}/vouchers/{voucher_type}.pdf",
     responses={404: {"model": ErrorResponse}},
     summary="Download a hotel or vehicle voucher",
@@ -188,6 +211,66 @@ def get_booking(
     return SuccessResponse(
         message="Booking details fetched successfully",
         data=BookingService(db).get_booking_detail(booking_id),
+    )
+
+
+@router.get(
+    "/{booking_id}/payments",
+    response_model=PaginatedResponse[BookingPaymentResponse],
+    summary="List payments recorded against a booking",
+)
+def list_booking_payments(
+    booking_id: uuid.UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+) -> PaginatedResponse[BookingPaymentResponse]:
+    del current_user
+    result = PaymentService(db).list_booking_payments(
+        booking_id,
+        page=page,
+        page_size=page_size,
+    )
+    return PaginatedResponse(
+        message="Booking payments fetched successfully",
+        data=[payment_response(item) for item in result["items"]],
+        pagination=PaginationMeta(
+            current_page=result["page"],
+            page_size=result["page_size"],
+            total_items=result["total_items"],
+            total_pages=result["total_pages"],
+            has_next=result["page"] < result["total_pages"],
+            has_previous=result["page"] > 1,
+        ),
+    )
+
+
+@router.post(
+    "/{booking_id}/payments",
+    response_model=SuccessResponse[BookingPaymentResponse],
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    summary="Record a payment against a booking",
+)
+def record_booking_payment(
+    booking_id: uuid.UUID,
+    payload: BookingPaymentCreate,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+) -> SuccessResponse[BookingPaymentResponse]:
+    if payload.booking_id is not None and payload.booking_id != booking_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The payment booking_id must match the booking in the request path.",
+        )
+    payment = PaymentService(db).record_payment(
+        payload.model_copy(update={"booking_id": booking_id}),
+        current_user,
+    )
+    return SuccessResponse(
+        message="Booking payment recorded successfully",
+        data=payment_response(payment),
     )
 
 

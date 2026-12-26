@@ -532,6 +532,116 @@ def build_booking_pdf(booking: Booking) -> bytes:
     return buffer.getvalue()
 
 
+def build_booking_invoice_pdf(booking: Booking, payments: list[Any]) -> bytes:
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=12 * mm,
+        bottomMargin=14 * mm,
+        title=f"Invoice {booking.booking_code}",
+        author="Coochbehar Travels",
+    )
+    _, title, section, body, small, right = _styles()
+    customer = getattr(booking, "customer", None)
+    package = getattr(booking, "package", None)
+    total_amount = getattr(booking, "total_amount", Decimal("0"))
+    paid_amount = getattr(booking, "paid_amount", Decimal("0"))
+    due_amount = getattr(booking, "due_amount", None)
+    if due_amount is None:
+        due_amount = Decimal(str(total_amount or 0)) - Decimal(str(paid_amount or 0))
+
+    story = [
+        _voucher_header("BOOKING INVOICE", title, body),
+        Spacer(1, 4 * mm),
+        _table(
+            _voucher_label_rows([
+                ("Booking reference", booking.booking_code),
+                ("Invoice date", _date(datetime.now().date())),
+                ("Customer", getattr(customer, "name", "")),
+                ("Email", getattr(customer, "email", "")),
+                ("Mobile", getattr(customer, "mobile", "")),
+                ("Package", getattr(package, "title", "") or _text(getattr(booking, "booking_type", ""))),
+                ("Travel dates", " - ".join(
+                    value for value in (
+                        _date(getattr(booking, "departure_date", None)),
+                        _date(getattr(booking, "return_date", None)),
+                    )
+                    if value
+                )),
+                ("Booking status", _text(getattr(booking, "status", ""))),
+            ], small, body),
+            [52 * mm, 122 * mm],
+        ),
+        Paragraph("CHARGES", section),
+    ]
+
+    cost_rows = [[
+        _paragraph("Description", small),
+        _paragraph("Qty", small),
+        _paragraph("Unit price (INR)", small),
+        _paragraph("Amount (INR)", small),
+    ]]
+    for item in getattr(booking, "trip_items", []) or []:
+        description = _text(getattr(item, "name", "Booking item"))
+        details = _text(getattr(item, "description", ""))
+        if details:
+            description = f"{description}\n{details}"
+        cost_rows.append([
+            _paragraph(description, small),
+            _paragraph(getattr(item, "quantity", 1), right),
+            _paragraph(_money(getattr(item, "unit_price", 0)), right),
+            _paragraph(_money(getattr(item, "total_price", 0)), right),
+        ])
+    if len(cost_rows) == 1:
+        cost_rows.append([
+            _paragraph("Package charges", small),
+            _paragraph(1, right),
+            _paragraph(_money(getattr(booking, "subtotal", total_amount)), right),
+            _paragraph(_money(getattr(booking, "subtotal", total_amount)), right),
+        ])
+    cost_rows.extend([
+        [_paragraph("Subtotal", body), "", "", _paragraph(f"INR {_money(getattr(booking, 'subtotal', 0))}", right)],
+        [_paragraph("Discount", body), "", "", _paragraph(f"- INR {_money(getattr(booking, 'discount_amount', 0))}", right)],
+        [_paragraph("Total", body), "", "", _paragraph(f"INR {_money(total_amount)}", right)],
+        [_paragraph("Paid", body), "", "", _paragraph(f"INR {_money(paid_amount)}", right)],
+        [_paragraph("Balance due", body), "", "", _paragraph(f"INR {_money(due_amount)}", right)],
+    ])
+    story.append(_table(cost_rows, [78 * mm, 14 * mm, 40 * mm, 42 * mm], repeat_rows=1))
+
+    story.append(Paragraph("PAYMENT HISTORY", section))
+    payment_rows = [[
+        _paragraph("Date", small),
+        _paragraph("Amount (INR)", small),
+        _paragraph("Method", small),
+        _paragraph("Status", small),
+        _paragraph("Transaction ID", small),
+        _paragraph("Notes", small),
+    ]]
+    for payment in payments:
+        payment_rows.append([
+            _paragraph(_date(getattr(payment, "transaction_date", None)), small),
+            _paragraph(_money(getattr(payment, "amount", 0)), right),
+            _paragraph(_text(getattr(payment, "payment_method", "")) or "-", small),
+            _paragraph(_text(getattr(payment, "status", "")) or "-", small),
+            _paragraph(
+                getattr(payment, "gateway_transaction_id", None)
+                or getattr(payment, "reference", None)
+                or "-",
+                small,
+            ),
+            _paragraph(getattr(payment, "description", None) or "-", small),
+        ])
+    if len(payment_rows) == 1:
+        payment_rows.append([_paragraph("No payments recorded", small), "", "", "", "", ""])
+    story.append(_table(payment_rows, [27 * mm, 29 * mm, 25 * mm, 25 * mm, 35 * mm, 33 * mm], repeat_rows=1))
+
+    document.build(story)
+    return buffer.getvalue()
+
+
 async def generate_and_upload_booking_pdf(booking: Booking) -> dict[str, Any]:
     return await upload_content_to_cdn(
         content=build_booking_pdf(booking),

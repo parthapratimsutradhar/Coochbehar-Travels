@@ -1,11 +1,15 @@
 import uuid
 from datetime import date, datetime, timezone
+from decimal import Decimal
+from io import BytesIO
+from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from sqlalchemy import create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
@@ -16,7 +20,20 @@ compiles(JSONB, "sqlite")(lambda type_, compiler, **kw: "JSON")
 
 from app.api.v1.admin.quotations import get_quotation, list_quotations
 from app.api.v1.enduser.customer_tour import list_my_tours
-from app.core.enums import AccountRole, BookingSource, BookingStatus, EnquiryChannel, EnquiryStatus, EnquiryType, PaymentMethod, QuotationStatus, TourType
+from app.core.enums import (
+    AccountRole,
+    BookingSource,
+    BookingStatus,
+    EnquiryChannel,
+    EnquiryStatus,
+    EnquiryType,
+    FinancialTransactionCategory,
+    FinancialTransactionStatus,
+    FinancialTransactionType,
+    PaymentMethod,
+    QuotationStatus,
+    TourType,
+)
 from app.db.database import get_db
 from app.main import fastapi_app as app
 from app.models.base import Base
@@ -24,6 +41,7 @@ from app.models.account import Account
 from app.models.booking import Booking
 from app.models.destination import Destination
 from app.models.enquiry import Enquiry
+from app.models.financial_transaction import FinancialTransaction
 from app.models.hotel import Hotel
 from app.models.quotation import Quotation
 from app.models.tour_package import TourPackage
@@ -1526,7 +1544,7 @@ def test_quotation_and_booking_pipeline(client, superadmin_auth_header, test_cus
     assert conv_resp.status_code == 201, conv_resp.text
     booking = conv_resp.json()["data"]
     booking_id = booking["id"]
-    assert booking["quotation_id"] == quotation_id
+    assert booking["quotation_id"] == str(quotation_id)
 
     # 4. Add Traveler to Booking
     trav_resp = client.post(
@@ -1573,6 +1591,195 @@ def test_quotation_and_booking_pipeline(client, superadmin_auth_header, test_cus
     assert "current_month" in dash_data
     assert dash_data["today"]["new_bookings"] == 1
     assert float(dash_data["today"]["revenue"]) == 47250.0
+
+
+def test_booking_payment_routes_record_list_and_prevent_duplicate_posts(
+    client,
+    superadmin_auth_header,
+    test_customer,
+    db_session,
+):
+    booking = Booking(
+        booking_code="BK-PAY-HISTORY-001",
+        customer_id=test_customer.id,
+        booking_type=TourType.DOMESTIC,
+        source=BookingSource.OFFLINE,
+        status=BookingStatus.CONFIRMED,
+        adult_count=1,
+        child_count=0,
+        senior_count=0,
+        subtotal=Decimal("1000.00"),
+        discount_amount=Decimal("0.00"),
+        total_amount=Decimal("1000.00"),
+        paid_amount=Decimal("0.00"),
+        due_amount=Decimal("1000.00"),
+        created_by=test_customer.id,
+    )
+    db_session.add(booking)
+    db_session.commit()
+    booking_id = booking.id
+    payment_payload = {
+        "amount": "250.00",
+        "payment_method": "UPI",
+        "transaction_type": "PAYMENT",
+        "status": "SUCCESS",
+        "transaction_id": "upi-payment-history-001",
+        "notes": "Advance deposit",
+        "paid_at": "2026-12-01T10:30:00+00:00",
+    }
+
+    invalid_type = client.post(
+        f"/api/v1/admin/bookings/{booking_id}/payments",
+        headers=superadmin_auth_header,
+        json={**payment_payload, "transaction_type": "REFUND"},
+    )
+    assert invalid_type.status_code == 422
+
+    first_payment = client.post(
+        f"/api/v1/admin/bookings/{booking_id}/payments",
+        headers=superadmin_auth_header,
+        json=payment_payload,
+    )
+    assert first_payment.status_code == 201, first_payment.text
+    payment_id = first_payment.json()["data"]["id"]
+    assert first_payment.json()["data"]["amount"] == "250.00"
+    assert first_payment.json()["data"]["status"] == "COMPLETED"
+
+    duplicate_payment = client.post(
+        f"/api/v1/admin/bookings/{booking_id}/payments",
+        headers=superadmin_auth_header,
+        json=payment_payload,
+    )
+    assert duplicate_payment.status_code == 201, duplicate_payment.text
+    assert duplicate_payment.json()["data"]["id"] == payment_id
+
+    history = client.get(
+        f"/api/v1/admin/bookings/{booking_id}/payments?page=1&page_size=20",
+        headers=superadmin_auth_header,
+    )
+    assert history.status_code == 200, history.text
+    history_data = history.json()
+    assert history_data["pagination"]["total_items"] == 1
+    assert history_data["data"][0]["id"] == payment_id
+    assert history_data["data"][0]["payment_method"] == "UPI"
+    assert history_data["data"][0]["notes"] == "Advance deposit"
+
+    invoice_response = client.get(
+        f"/api/v1/admin/bookings/{booking_id}/invoice.pdf",
+        headers=superadmin_auth_header,
+    )
+    assert invoice_response.status_code == 200, invoice_response.text
+    assert invoice_response.headers["content-type"].startswith("application/pdf")
+    assert invoice_response.headers["content-disposition"].endswith(f'{booking.booking_code}-invoice.pdf"')
+    assert invoice_response.content.startswith(b"%PDF")
+    invoice_text = "\n".join(
+        page.extract_text() or ""
+        for page in PdfReader(BytesIO(invoice_response.content)).pages
+    )
+    assert "Advance deposit" in invoice_text
+    assert "upi-payment-history-001" in invoice_text
+
+    mismatched_booking_id = client.post(
+        f"/api/v1/admin/bookings/{booking_id}/payments",
+        headers=superadmin_auth_header,
+        json={**payment_payload, "booking_id": str(uuid.uuid4())},
+    )
+    assert mismatched_booking_id.status_code == 422
+
+    other_booking = Booking(
+        booking_code="BK-PAY-HISTORY-002",
+        customer_id=test_customer.id,
+        booking_type=TourType.DOMESTIC,
+        source=BookingSource.OFFLINE,
+        status=BookingStatus.CONFIRMED,
+        adult_count=1,
+        child_count=0,
+        senior_count=0,
+        subtotal=Decimal("1000.00"),
+        discount_amount=Decimal("0.00"),
+        total_amount=Decimal("1000.00"),
+        paid_amount=Decimal("0.00"),
+        due_amount=Decimal("1000.00"),
+        created_by=test_customer.id,
+    )
+    db_session.add(other_booking)
+    db_session.commit()
+    reused_transaction_id = client.post(
+        f"/api/v1/admin/bookings/{other_booking.id}/payments",
+        headers=superadmin_auth_header,
+        json=payment_payload,
+    )
+    assert reused_transaction_id.status_code == 409
+
+    booking_details = client.get(
+        f"/api/v1/admin/bookings/{booking_id}",
+        headers=superadmin_auth_header,
+    )
+    assert booking_details.status_code == 200, booking_details.text
+    assert booking_details.json()["data"]["paid_amount"] == "250.00"
+    assert booking_details.json()["data"]["due_amount"] == "750.00"
+
+    missing_history = client.get(
+        f"/api/v1/admin/bookings/{uuid.uuid4()}/payments",
+        headers=superadmin_auth_header,
+    )
+    assert missing_history.status_code == 404
+
+
+def test_booking_payment_history_is_bounded_under_load(
+    client,
+    superadmin_auth_header,
+    test_customer,
+    db_session,
+):
+    booking = Booking(
+        booking_code="BK-PAY-HISTORY-PERF",
+        customer_id=test_customer.id,
+        booking_type=TourType.DOMESTIC,
+        source=BookingSource.OFFLINE,
+        status=BookingStatus.FULLY_PAID,
+        adult_count=1,
+        child_count=0,
+        senior_count=0,
+        subtotal=Decimal("10000.00"),
+        discount_amount=Decimal("0.00"),
+        total_amount=Decimal("10000.00"),
+        paid_amount=Decimal("10000.00"),
+        due_amount=Decimal("0.00"),
+        created_by=test_customer.id,
+    )
+    db_session.add(booking)
+    db_session.flush()
+    db_session.add_all(
+        FinancialTransaction(
+            transaction_code=f"FT-PERF-{index:05d}",
+            transaction_type=FinancialTransactionType.INCOME,
+            status=FinancialTransactionStatus.COMPLETED,
+            customer_id=test_customer.id,
+            booking_id=booking.id,
+            amount=Decimal("10.00"),
+            currency="INR",
+            payment_method=PaymentMethod.UPI,
+            category=FinancialTransactionCategory.BOOKING_PAYMENT,
+            transaction_date=datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
+        )
+        for index in range(1000)
+    )
+    db_session.commit()
+
+    started_at = perf_counter()
+    response = client.get(
+        f"/api/v1/admin/bookings/{booking.id}/payments?page=1&page_size=20",
+        headers=superadmin_auth_header,
+    )
+    elapsed_ms = (perf_counter() - started_at) * 1000
+
+    assert response.status_code == 200, response.text
+    assert len(response.json()["data"]) == 20
+    assert response.json()["pagination"]["total_items"] == 1000
+    assert response.json()["pagination"]["total_pages"] == 50
+    assert elapsed_ms < 1000
+    print(f"Payment-history page (1,000 linked payments): {elapsed_ms:.1f} ms")
 
 
 def test_customer_can_reject_owned_sent_quotation_with_reason(client, test_customer, db_session):

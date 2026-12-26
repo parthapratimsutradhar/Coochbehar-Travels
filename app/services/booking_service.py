@@ -20,9 +20,11 @@ from app.email.service import EmailService
 from app.email.templates.booking import render_booking_email
 from app.services.booking_pdf_service import (
     build_booking_pdf,
+    build_booking_invoice_pdf,
     build_booking_voucher_pdf,
     generate_and_upload_booking_pdf,
 )
+from app.services.payment_service import PaymentService
 from app.utils.booking_traveller import ensure_unique_booking_travellers
 from app.schemas.booking import (
     BookingDetailResponse,
@@ -513,6 +515,11 @@ class BookingService:
     def render_booking_pdf(self, booking_id: uuid.UUID) -> tuple[str, bytes]:
         booking = self.get_booking(booking_id)
         return booking.booking_code, build_booking_pdf(booking)
+
+    def render_booking_invoice_pdf(self, booking_id: uuid.UUID) -> tuple[str, bytes]:
+        booking = self.get_booking(booking_id)
+        payments = PaymentService(self.db).get_all_booking_payments(booking_id)
+        return booking.booking_code, build_booking_invoice_pdf(booking, payments)
 
     def render_booking_voucher_pdf(self, booking_id: uuid.UUID, voucher_type: str) -> tuple[str, bytes]:
         if voucher_type not in {"hotel", "vehicle"}:
