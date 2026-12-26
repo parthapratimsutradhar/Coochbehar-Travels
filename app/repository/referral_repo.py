@@ -43,6 +43,20 @@ class ReferralRepository:
             .first()
         )
 
+    def get_referral_for_update(self, referral_id: uuid.UUID) -> Referral | None:
+        return (
+            self.db.query(Referral)
+            .options(
+                joinedload(Referral.referrer).joinedload(Account.customer_profile),
+                joinedload(Referral.referred_customer).joinedload(Account.customer_profile),
+                joinedload(Referral.reward_history),
+            )
+            .filter(Referral.id == referral_id)
+            .with_for_update(of=Referral)
+            .populate_existing()
+            .first()
+        )
+
     def list_reward_candidate_ids(
         self,
         referral_id: uuid.UUID | None = None,
@@ -77,6 +91,8 @@ class ReferralRepository:
                 .joinedload(Booking.status_history),
             )
             .filter(Referral.id == referral_id)
+            .with_for_update(of=Referral)
+            .populate_existing()
             .first()
         )
 

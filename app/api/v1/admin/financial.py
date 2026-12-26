@@ -168,14 +168,14 @@ def list_outstanding_bookings(
 ):
     del current_user
     if start_date and end_date and start_date > end_date:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="start_date cannot be after end_date.")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="start_date cannot be after end_date.")
     if departure_start_date and departure_end_date and departure_start_date > departure_end_date:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="departure_start_date cannot be after departure_end_date.",
         )
     if min_due is not None and max_due is not None and min_due > max_due:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="min_due cannot be greater than max_due.")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="min_due cannot be greater than max_due.")
 
     items, total_items = FinancialReportingService(db).list_outstanding_bookings(
         page=page,
@@ -243,7 +243,7 @@ def financial_statistics(
 ):
     service = FinancialTransactionService(db)
     if start_date and end_date and start_date > end_date:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="start_date cannot be after end_date.")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="start_date cannot be after end_date.")
     summary = service.get_summary(start_date=start_date, end_date=end_date)
     period_summary = {
         "period": period,
@@ -323,7 +323,7 @@ def download_report(
     end_obj = payload.end_date
 
     if start_obj and end_obj and start_obj > end_obj:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="start_date cannot be after end_date.")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="start_date cannot be after end_date.")
 
     service = FinancialTransactionService(db)
     report = service.build_report(report_type, start_date=start_obj, end_date=end_obj)
@@ -339,14 +339,14 @@ def download_report(
         )
 
     if report_format == "excel":
-        excel_bytes = service.export_excel(rows, report_type)
+        excel_bytes = service.export_excel(rows)
         return Response(
             content=excel_bytes,
             media_type="application/vnd.ms-excel",
             headers={"Content-Disposition": f'attachment; filename="{filename.rsplit(".", 1)[0] + ".csv"}"'},
         )
 
-    csv_blob = service.export_csv(rows, report_type)
+    csv_blob = service.export_csv(rows)
     return Response(
         content=csv_blob,
         media_type="text/csv",

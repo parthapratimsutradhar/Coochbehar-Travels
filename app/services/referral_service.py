@@ -21,7 +21,6 @@ from app.core.messages.error import ReferralError
 from app.models.account import Account
 from app.models.booking import Booking
 from app.models.customer_profile import CustomerProfile
-from app.models.financial_transaction import FinancialTransaction
 from app.models.referral import Referral
 from app.models.referral_reward_history import ReferralRewardHistory
 from app.repository.customer_repo import CustomerRepository
@@ -325,7 +324,9 @@ class ReferralService:
         payload: ReferralManualUpdateRequest,
         current_user: Account,
     ) -> None:
-        referral = self.get_referral_or_404(referral_id)
+        referral = self.repo.get_referral_for_update(referral_id)
+        if referral is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referral not found.")
         if (
             payload.status == ReferralStatus.REWARD_CREDITED
             and referral.status != ReferralStatus.REWARD_CREDITED
@@ -334,6 +335,15 @@ class ReferralService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Referral rewards are credited only after approval and eligibility checks.",
             )
+        if (
+            referral.status == ReferralStatus.REWARD_CREDITED
+            and payload.status == ReferralStatus.REWARD_APPROVED
+        ):
+            if payload.notes is not None:
+                referral.notes = payload.notes
+            self.db.commit()
+            return
+
         latest_history = self._latest_reward_history(referral)
         if payload.status is not None:
             referral.status = payload.status
@@ -364,9 +374,6 @@ class ReferralService:
                 approved_by_account_id=current_user.id,
             )
             self.db.add(latest_history)
-        if referral.status == ReferralStatus.REWARD_CREDITED:
-            self._credit_referral_reward(referral, current_user.id)
-            return
         self.db.commit()
         if payload.status == ReferralStatus.REWARD_APPROVED:
             self.process_eligible_rewards(referral_id=referral.id)
@@ -376,58 +383,61 @@ class ReferralService:
         referral_id: uuid.UUID | None = None,
     ) -> dict[str, int]:
         candidate_ids = self.repo.list_reward_candidate_ids(referral_id=referral_id)
+        self.db.commit()
         credited = 0
         skipped = 0
         failed = 0
 
         for referral_id in candidate_ids:
             try:
-                referral = self.repo.get_for_reward_processing(referral_id)
-                if (
-                    referral is None
-                    or referral.status
-                    not in {
-                        ReferralStatus.REGISTERED,
-                        ReferralStatus.BOOKING_COMPLETED,
-                        ReferralStatus.REWARD_ELIGIBLE,
-                        ReferralStatus.REWARD_APPROVED,
-                    }
-                    or referral.referred_customer is None
-                ):
-                    skipped += 1
-                    continue
+                should_credit = False
+                with self.db.begin():
+                    referral = self.repo.get_for_reward_processing(referral_id)
+                    if (
+                        referral is None
+                        or referral.status
+                        not in {
+                            ReferralStatus.REGISTERED,
+                            ReferralStatus.BOOKING_COMPLETED,
+                            ReferralStatus.REWARD_ELIGIBLE,
+                            ReferralStatus.REWARD_APPROVED,
+                        }
+                        or referral.referred_customer is None
+                    ):
+                        skipped += 1
+                        continue
 
-                eligible_bookings = [
-                    booking
-                    for booking in referral.referred_customer.bookings
-                    if booking.status == BookingStatus.COMPLETED
-                    and self._booking_is_within_referral_window(referral, booking)
-                ]
-                if not eligible_bookings:
-                    skipped += 1
-                    continue
+                    eligible_bookings = [
+                        booking
+                        for booking in referral.referred_customer.bookings
+                        if booking.status == BookingStatus.COMPLETED
+                        and self._booking_is_within_referral_window(referral, booking)
+                    ]
+                    if not eligible_bookings:
+                        skipped += 1
+                        continue
 
-                booking = min(eligible_bookings, key=lambda item: item.created_at)
-                completion_dates = [
-                    history.changed_at
-                    for history in booking.status_history
-                    if history.new_status == BookingStatus.COMPLETED
-                ]
-                referral.booking_completed_at = (
-                    referral.booking_completed_at
-                    or min(completion_dates, default=booking.updated_at)
-                )
-                if referral.converted_at is None:
-                    referral.converted_at = referral.booking_completed_at
-                if referral.status != ReferralStatus.REWARD_APPROVED:
-                    referral.status = ReferralStatus.REWARD_ELIGIBLE
-                    self.db.commit()
-                    skipped += 1
-                    continue
-                self.db.commit()
+                    booking = min(eligible_bookings, key=lambda item: item.created_at)
+                    completion_dates = [
+                        history.changed_at
+                        for history in booking.status_history
+                        if history.new_status == BookingStatus.COMPLETED
+                    ]
+                    referral.booking_completed_at = (
+                        referral.booking_completed_at
+                        or min(completion_dates, default=booking.updated_at)
+                    )
+                    if referral.converted_at is None:
+                        referral.converted_at = referral.booking_completed_at
+                    if referral.status != ReferralStatus.REWARD_APPROVED:
+                        referral.status = ReferralStatus.REWARD_ELIGIBLE
+                        skipped += 1
+                        continue
 
-                self._credit_referral_reward(referral)
-                credited += 1
+                    self._credit_referral_reward(referral)
+                    should_credit = True
+                if should_credit:
+                    credited += 1
             except Exception:
                 self.db.rollback()
                 logger.exception("Failed to process referral reward %s", referral_id)
@@ -466,6 +476,9 @@ class ReferralService:
         referral: Referral,
         approved_by_account_id: uuid.UUID | None = None,
     ) -> None:
+        if not self.db.in_transaction():
+            raise RuntimeError("Referral reward crediting requires an active transaction.")
+
         latest_history = self._latest_reward_history(referral)
         amount = latest_history.approved_reward_amount if latest_history else referral.default_reward_amount
         if amount is None:
@@ -495,7 +508,6 @@ class ReferralService:
             referral.booking_completed_at = datetime.now(timezone.utc)
         if referral.converted_at is None:
             referral.converted_at = referral.booking_completed_at
-        self.db.commit()
 
     def get_referral_config(self) -> ReferralRewardConfigResponse:
         config = self.repo.get_or_create_config()

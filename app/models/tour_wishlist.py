@@ -2,7 +2,7 @@ import uuid
 from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import UUIDEntity
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 class TourWishlist(UUIDEntity):
@@ -36,7 +36,7 @@ class TourWishlist(UUIDEntity):
     
     created_at: Mapped[datetime] = mapped_column(
         nullable=False,
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
     )
 
 # ── Relationships ───────────────────────────────────────────────────

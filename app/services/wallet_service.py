@@ -87,6 +87,9 @@ class WalletService:
         amount: Decimal,
         description: str,
     ) -> FinancialTransaction:
+        if not self.db.in_transaction():
+            raise RuntimeError("A caller-managed transaction is required.")
+
         external_reference = f"referral-reward:{referral_id}"
         existing = self.db.query(FinancialTransaction).filter(
             FinancialTransaction.external_reference == external_reference
@@ -94,45 +97,68 @@ class WalletService:
         if existing is not None:
             return existing
 
-        wallet = self.get_wallet_account(customer_id)
-        expense = self.financial._system_account(
-            "6000",
-            "Referral Reward Expense",
-            "EXPENSE",
-        )
-        try:
-            return self.financial.create_transaction(
-                transaction_type=FinancialTransactionType.EXPENSE,
-                amount=amount,
-                entries=[
-                    {
-                        "account_id": expense.id,
-                        "debit": amount,
-                        "credit": Decimal("0"),
-                        "description": description,
-                    },
-                    {
-                        "account_id": wallet.id,
-                        "debit": Decimal("0"),
-                        "credit": amount,
-                        "description": description,
-                    },
-                ],
-                external_reference=external_reference,
-                customer_id=customer_id,
-                currency=wallet.currency,
-                payment_method=PaymentMethod.WALLET,
-                category=FinancialTransactionCategory.REFERRAL_REWARD,
-                description=description,
+        customer = self.db.query(Account).filter(
+            Account.id == customer_id,
+            Account.role == AccountRole.CUSTOMER,
+        ).with_for_update().one_or_none()
+        if customer is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
+
+        wallet = self.db.query(FinancialAccount).filter(
+            FinancialAccount.owner_id == customer_id,
+            FinancialAccount.owner_type == FinancialAccountOwnerType.CUSTOMER,
+            FinancialAccount.account_type == FinancialAccountType.LIABILITY,
+        ).one_or_none()
+        if wallet is None:
+            wallet = FinancialAccount(
+                account_code=f"WALLET-{customer_id.hex[:12].upper()}",
+                name=f"{customer.name} Wallet",
+                account_type=FinancialAccountType.LIABILITY,
+                owner_type=FinancialAccountOwnerType.CUSTOMER,
+                owner_id=customer_id,
             )
+            self.db.add(wallet)
+            self.db.flush()
+        try:
+            with self.db.begin_nested():
+                expense = self.financial._system_account(
+                    "6000",
+                    "Referral Reward Expense",
+                    "EXPENSE",
+                )
         except IntegrityError:
-            self.db.rollback()
-            existing = self.db.query(FinancialTransaction).filter(
-                FinancialTransaction.external_reference == external_reference
-            ).one_or_none()
-            if existing is None:
+            expense = self.db.query(FinancialAccount).filter_by(account_code="6000").one_or_none()
+            if expense is None:
                 raise
-            return existing
+
+        if not wallet.is_active or not expense.is_active:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A referral ledger account is inactive.")
+
+        return self.financial.create_transaction(
+            transaction_type=FinancialTransactionType.EXPENSE,
+            amount=amount,
+            entries=[
+                {
+                    "account_id": expense.id,
+                    "debit": amount,
+                    "credit": Decimal("0"),
+                    "description": description,
+                },
+                {
+                    "account_id": wallet.id,
+                    "debit": Decimal("0"),
+                    "credit": amount,
+                    "description": description,
+                },
+            ],
+            external_reference=external_reference,
+            customer_id=customer_id,
+            currency=wallet.currency,
+            payment_method=PaymentMethod.WALLET,
+            category=FinancialTransactionCategory.REFERRAL_REWARD,
+            description=description,
+            commit_transaction=False,
+        )
 
     def history(self, customer_id: uuid.UUID, limit: int = 100) -> list[FinancialTransaction]:
         wallet = self.get_wallet_account(customer_id)

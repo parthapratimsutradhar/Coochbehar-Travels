@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Iterable, TypedDict
 
@@ -85,50 +85,83 @@ class FinancialService:
         external_reference: str | None = None,
         transaction_code: str | None = None,
         transaction_date: datetime | None = None,
+        commit_transaction: bool = True,
         **attributes: object,
     ) -> FinancialTransaction:
         if amount <= 0:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Amount must be positive.")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Amount must be positive.")
 
         normalized_entries = list(entries)
         if not normalized_entries:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="At least two ledger entries are required.")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="At least two ledger entries are required.")
 
         total_debit = sum((Decimal(entry["debit"]) for entry in normalized_entries), Decimal("0"))
         total_credit = sum((Decimal(entry["credit"]) for entry in normalized_entries), Decimal("0"))
         if total_debit != total_credit or total_debit != amount:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Financial transaction entries must balance to the transaction amount.",
             )
 
-        if self.db.in_transaction():
-            self.db.commit()
-        with self.db.begin():
-            account_ids = {entry["account_id"] for entry in normalized_entries}
-            accounts = self.db.query(FinancialAccount).filter(FinancialAccount.id.in_(account_ids)).all()
-            if len(accounts) != len(account_ids) or any(not account.is_active for account in accounts):
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Every ledger account must be active.")
+        if not commit_transaction and not self.db.in_transaction():
+            raise RuntimeError("A caller-managed transaction is required.")
 
-            transaction = FinancialTransaction(
-                transaction_code=transaction_code or f"FT-{uuid.uuid4().hex[:20].upper()}",
-                transaction_type=transaction_type,
-                status=status_,
-                amount=amount,
-                external_reference=external_reference,
-                transaction_date=transaction_date or datetime.utcnow(),
-                **attributes,
+        if commit_transaction:
+            if self.db.in_transaction():
+                self.db.commit()
+            with self.db.begin():
+                return self._create_validated_transaction(
+                    transaction_type=transaction_type,
+                    amount=amount,
+                    entries=normalized_entries,
+                    status_=status_,
+                    external_reference=external_reference,
+                    transaction_code=transaction_code,
+                    transaction_date=transaction_date,
+                    attributes=attributes,
+                )
+
+        return self._create_validated_transaction(
+            transaction_type=transaction_type,
+            amount=amount,
+            entries=normalized_entries,
+            status_=status_,
+            external_reference=external_reference,
+            transaction_code=transaction_code,
+            transaction_date=transaction_date,
+            attributes=attributes,
+        )
+
+    def _create_validated_transaction(
+        self,
+        *,
+        transaction_type: FinancialTransactionType,
+        amount: Decimal,
+        entries: list[LedgerEntry],
+        status_: FinancialTransactionStatus,
+        external_reference: str | None,
+        transaction_code: str | None,
+        transaction_date: datetime | None,
+        attributes: dict[str, object],
+    ) -> FinancialTransaction:
+        account_ids = {entry["account_id"] for entry in entries}
+        accounts = self.db.query(FinancialAccount).filter(FinancialAccount.id.in_(account_ids)).all()
+        if len(accounts) != len(account_ids) or any(not account.is_active for account in accounts):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Every ledger account must be active.",
             )
-            self.db.add(transaction)
-            self.db.flush()
-            self.db.add_all(
-                [
-                    FinancialTransactionEntry(transaction_id=transaction.id, **entry)
-                    for entry in normalized_entries
-                ]
-            )
-            self.db.flush()
-            return transaction
+
+        return self._create_transaction_in_current_transaction(
+            transaction_type=transaction_type,
+            amount=amount,
+            entries=entries,
+            status_=status_,
+            transaction_code=transaction_code,
+            external_reference=external_reference,
+            transaction_date=transaction_date,
+            **attributes,
+        )
 
     def _system_account(
         self,
@@ -333,17 +366,17 @@ class FinancialService:
         actor_id: uuid.UUID,
         reason: str,
     ) -> FinancialTransaction:
-        transaction = self.db.query(FinancialTransaction).filter(
-            FinancialTransaction.id == transaction_id,
-            FinancialTransaction.status == FinancialTransactionStatus.COMPLETED,
-        ).one_or_none()
-        if transaction is None:
-            raise HTTPException(status_code=404, detail="Posted financial transaction not found.")
         if not reason.strip():
             raise HTTPException(status_code=422, detail="A reversal reason is required.")
         if self.db.in_transaction():
             self.db.commit()
         with self.db.begin():
+            transaction = self.db.query(FinancialTransaction).filter(
+                FinancialTransaction.id == transaction_id,
+                FinancialTransaction.status == FinancialTransactionStatus.COMPLETED,
+            ).with_for_update().one_or_none()
+            if transaction is None:
+                raise HTTPException(status_code=404, detail="Posted financial transaction not found.")
             reversal = self._create_transaction_in_current_transaction(
                 transaction_type=FinancialTransactionType.EXPENSE,
                 amount=transaction.amount,
@@ -380,14 +413,16 @@ class FinancialService:
         transaction_type: FinancialTransactionType,
         amount: Decimal,
         entries: list[LedgerEntry],
+        status_: FinancialTransactionStatus = FinancialTransactionStatus.COMPLETED,
+        transaction_code: str | None = None,
         **attributes: object,
     ) -> FinancialTransaction:
         transaction = FinancialTransaction(
-            transaction_code=f"FT-{uuid.uuid4().hex[:20].upper()}",
+            transaction_code=transaction_code or f"FT-{uuid.uuid4().hex[:20].upper()}",
             transaction_type=transaction_type,
-            status=FinancialTransactionStatus.COMPLETED,
+            status=status_,
             amount=amount,
-            transaction_date=attributes.pop("transaction_date", None) or datetime.utcnow(),
+            transaction_date=attributes.pop("transaction_date", None) or datetime.now(timezone.utc),
             **attributes,
         )
         self.db.add(transaction)

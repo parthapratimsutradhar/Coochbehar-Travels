@@ -1,12 +1,17 @@
+from contextlib import asynccontextmanager
 import json
+import os
 import sqlite3
+from datetime import date, datetime
 from decimal import Decimal
+from fastapi import HTTPException
 
 import pytest
 from sqlalchemy import ARRAY, create_engine
 from sqlalchemy.dialects.postgresql import ARRAY as PG_ARRAY, JSONB
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
@@ -20,7 +25,7 @@ from app.core.enums import (
     PaymentStatus,
 )
 from app.db.database import get_db
-from app.main import app
+from app.main import fastapi_app as app
 from app.models.account import Account
 from app.models.base import Base
 from app.models.financial_transaction import FinancialTransaction
@@ -28,6 +33,8 @@ from app.models.vendor import Vendor
 from app.repository.customer_repo import CustomerRepository
 from app.services.financial_reporting_service import FinancialReportingService
 from app.services.financial_service import FinancialService
+from app.services.financial_transaction_service import FinancialTransactionService
+from app.services.vendor_payment_reporting import net_vendor_payment_expenses
 from app.services.wallet_service import WalletService
 
 
@@ -36,8 +43,32 @@ compiles(ARRAY, "sqlite")(lambda type_, compiler, **kw: "JSON")
 compiles(PG_ARRAY, "sqlite")(lambda type_, compiler, **kw: "JSON")
 sqlite3.register_adapter(list, lambda value: json.dumps([str(item) for item in value]))
 
-engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+database_url = os.getenv("REFERRAL_TEST_DATABASE_URL", "sqlite:///:memory:")
+url = make_url(database_url)
+if url.get_backend_name() == "sqlite":
+    if url.database not in (None, "", ":memory:"):
+        raise RuntimeError("Financial tests only allow an in-memory SQLite database.")
+    engine = create_engine(
+        database_url,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+elif (
+    url.get_backend_name() == "postgresql"
+    and url.host in {"localhost", "127.0.0.1", "::1"}
+    and (url.database or "").lower().startswith(("test_", "referral_test"))
+):
+    engine = create_engine(database_url, pool_pre_ping=True)
+else:
+    raise RuntimeError(
+        "REFERRAL_TEST_DATABASE_URL must target in-memory SQLite or a loopback PostgreSQL test database."
+    )
 SessionLocal = sessionmaker(bind=engine)
+
+
+@asynccontextmanager
+async def _test_lifespan(_app):
+    yield
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +118,7 @@ def test_wallet_top_up_is_idempotent_and_failed_payment_does_not_credit():
         assert service.balance(wallet) == Decimal("100.00")
 
 
-def test_customer_wallet_balance_api_sums_completed_ledger_entries():
+def test_customer_wallet_balance_api_sums_completed_ledger_entries(monkeypatch):
     with SessionLocal() as db:
         customer = CustomerRepository(db).create_customer(
             name="Wallet API Customer",
@@ -162,19 +193,17 @@ def test_customer_wallet_balance_api_sums_completed_ledger_entries():
         def override_get_db():
             yield db
 
-        app.dependency_overrides[get_db] = override_get_db
-        app.dependency_overrides[get_current_customer] = lambda: customer
-        try:
-            with TestClient(app) as client:
-                response = client.get("/api/v1/transactions/balance")
-                transactions_response = client.get(
-                    "/api/v1/transactions",
-                    params={"page": 1, "page_size": 10},
-                )
-        finally:
-            app.dependency_overrides.clear()
+        monkeypatch.setattr(app.router, "lifespan_context", _test_lifespan)
+        monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+        monkeypatch.setitem(app.dependency_overrides, get_current_customer, lambda: customer)
+        with TestClient(app) as client:
+            response = client.get("/api/v1/transactions/balance")
+            transactions_response = client.get(
+                "/api/v1/transactions",
+                params={"page": 1, "page_size": 10},
+            )
 
-        assert response.status_code == 200
+        assert response.status_code == 200, response.text
         data = response.json()["data"]
         assert Decimal(data["balance"]) == Decimal("70.00")
         assert data["customer_id"] == str(customer.id)
@@ -206,7 +235,7 @@ def test_customer_wallet_balance_api_sums_completed_ledger_entries():
         }
 
 
-def test_customer_transactions_endpoint_filters_by_category_and_status():
+def test_customer_transactions_endpoint_filters_by_category_and_status(monkeypatch):
     with SessionLocal() as db:
         customer = CustomerRepository(db).create_customer(name="Filtered Customer", mobile="+919000000004")
         admin = Account(account_code="ADMIN-FILTER-TEST", name="Filter Admin", role=AccountRole.ADMIN, is_active=True)
@@ -237,36 +266,34 @@ def test_customer_transactions_endpoint_filters_by_category_and_status():
         def override_get_db():
             yield db
 
-        app.dependency_overrides[get_db] = override_get_db
-        app.dependency_overrides[get_current_customer] = lambda: customer
-        try:
-            with TestClient(app) as client:
-                response = client.get(
-                    "/api/v1/transactions",
-                    params={"page": 1, "page_size": 10, "category": "WALLET_CREDIT", "status": "COMPLETED"},
-                )
-        finally:
-            app.dependency_overrides.clear()
+        monkeypatch.setattr(app.router, "lifespan_context", _test_lifespan)
+        monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+        monkeypatch.setitem(app.dependency_overrides, get_current_customer, lambda: customer)
+        with TestClient(app) as client:
+            response = client.get(
+                "/api/v1/transactions",
+                params={"page": 1, "page_size": 10, "category": "WALLET_CREDIT", "status": "COMPLETED"},
+            )
 
-        assert response.status_code == 200
+        assert response.status_code == 200, response.text
         body = response.json()
         assert body["pagination"]["total_items"] == 1
         assert body["data"][0]["category"] == "wallet_credit"
         assert body["data"][0]["status"] == "COMPLETED"
 
 
-def test_vendor_payment_reversal_is_audited_and_reported_as_history():
+def test_vendor_payment_reversal_is_excluded_from_net_expenses_but_retained_in_history():
     with SessionLocal() as db:
         admin = Account(account_code="ADMIN-FIN-TEST", name="Finance Admin", role=AccountRole.ADMIN, is_active=True)
-        vendor = Vendor(vendor_code="VEN-FIN-TEST", name="Finance Vendor", type="HOTEL")
-        db.add_all([admin, vendor])
+        vendor = Vendor(name="Finance Vendor", type="HOTEL")
+        unrelated_vendor = Vendor(name="Second Finance Vendor", type="HOTEL")
+        db.add_all([admin, vendor, unrelated_vendor])
         db.commit()
         service = FinancialService(db)
-        payment = service.record_vendor_payment(
-            amount=Decimal("50"),
+        reversed_payment = service.record_vendor_payment(
+            amount=Decimal("50000"),
             vendor_id=vendor.id,
             booking_id=None,
-            cost_id=None,
             currency="INR",
             payment_method=PaymentMethod.CASH,
             reference="vendor-payment-1",
@@ -274,7 +301,113 @@ def test_vendor_payment_reversal_is_audited_and_reported_as_history():
             recorded_by_account_id=admin.id,
             transaction_date=None,
         )
-        service.reverse_transaction(transaction_id=payment.id, actor_id=admin.id, reason="duplicate")
+        completed_payment = service.record_vendor_payment(
+            amount=Decimal("50000"),
+            vendor_id=unrelated_vendor.id,
+            booking_id=None,
+            currency="INR",
+            payment_method=PaymentMethod.CASH,
+            reference="vendor-payment-2",
+            description="settlement",
+            recorded_by_account_id=admin.id,
+            transaction_date=None,
+        )
+        other_payment = service.record_vendor_payment(
+            amount=Decimal("7500"),
+            vendor_id=vendor.id,
+            booking_id=None,
+            currency="INR",
+            payment_method=PaymentMethod.CASH,
+            reference="vendor-payment-3",
+            description="additional settlement",
+            recorded_by_account_id=admin.id,
+            transaction_date=None,
+        )
+        reversal = service.reverse_transaction(
+            transaction_id=reversed_payment.id,
+            actor_id=admin.id,
+            reason="duplicate",
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            service.reverse_transaction(
+                transaction_id=reversed_payment.id,
+                actor_id=admin.id,
+                reason="duplicate retry",
+            )
+        assert exc_info.value.status_code == 404
+
+        assert reversed_payment.status == FinancialTransactionStatus.REVERSED
+        assert reversal.status == FinancialTransactionStatus.COMPLETED
+        assert reversal.amount == Decimal("50000.00")
+        assert db.query(FinancialTransaction).filter(
+            FinancialTransaction.external_reference == f"reversal:{reversed_payment.id}"
+        ).count() == 1
+
         report = FinancialReportingService(db).report("vendor-payments")
-        assert report.rows[0]["status"] == "REVERSED"
-        assert report.totals["amount"] == Decimal("0")
+        assert any(row["status"] == "REVERSED" for row in report.rows)
+        assert any(row["transaction_id"] == str(reversal.id) for row in report.rows)
+        assert report.totals["amount"] == Decimal("57500.00")
+
+        summary = FinancialTransactionService(db).get_summary()
+        assert summary["total_expenses"] == Decimal("57500.00")
+        expenses_report = FinancialTransactionService(db).build_report("expenses")
+        assert expenses_report["totals"]["expenses"] == Decimal("57500.00")
+        assert all(row["id"] != str(reversal.id) for row in expenses_report["rows"])
+        assert all(row["id"] != str(reversed_payment.id) for row in expenses_report["rows"])
+        report_amounts = {row["id"]: Decimal(row["amount"]) for row in expenses_report["rows"]}
+        assert report_amounts[str(completed_payment.id)] == Decimal("50000.00")
+        assert report_amounts[str(other_payment.id)] == Decimal("7500.00")
+        assert FinancialReportingService(db).dashboard().total_expenses == Decimal("57500.00")
+        for report_type in ("monthly", "payment-method"):
+            aggregate_report = FinancialReportingService(db).report(report_type)
+            assert aggregate_report.totals["amount"] == Decimal("57500.00")
+
+        normal_report = FinancialReportingService(db).report("vendor-payments")
+        assert any(row["transaction_id"] == str(completed_payment.id) for row in normal_report.rows)
+        assert any(row["transaction_id"] == str(other_payment.id) for row in normal_report.rows)
+
+
+def test_partial_vendor_payment_reversal_contributes_only_unreversed_amount():
+    with SessionLocal() as db:
+        admin = Account(account_code="ADMIN-PARTIAL", name="Partial Finance Admin", role=AccountRole.ADMIN, is_active=True)
+        vendor = Vendor(name="Partial Vendor", type="HOTEL")
+        db.add_all([admin, vendor])
+        db.commit()
+
+        original = FinancialService(db).record_vendor_payment(
+            amount=Decimal("50000"),
+            vendor_id=vendor.id,
+            booking_id=None,
+            currency="INR",
+            payment_method=PaymentMethod.CASH,
+            reference="partial-original",
+            description="partial reversal fixture",
+            recorded_by_account_id=admin.id,
+            transaction_date=datetime(2031, 1, 1, 12),
+        )
+        partial_reversal = FinancialTransaction(
+            transaction_code="FT-PARTIAL-REVERSAL",
+            transaction_type=FinancialTransactionType.EXPENSE,
+            status=FinancialTransactionStatus.COMPLETED,
+            vendor_id=vendor.id,
+            category=FinancialTransactionCategory.VENDOR_PAYMENT,
+            amount=Decimal("20000"),
+            currency="INR",
+            payment_method=PaymentMethod.CASH,
+            reference="REVERSAL:partial-original",
+            external_reference=f"reversal:{original.id}",
+            description="partial reversal fixture",
+            created_by_account_id=admin.id,
+            expense_type="VENDOR_PAYMENT",
+            expense_approval_status="APPROVED",
+            transaction_date=datetime(2031, 1, 1, 12),
+        )
+        db.add(partial_reversal)
+        db.commit()
+
+        assert net_vendor_payment_expenses(db) == Decimal("30000.00")
+        summary = FinancialTransactionService(db).get_summary(
+            start_date=date(2031, 1, 1),
+            end_date=date(2031, 1, 1),
+        )
+        assert summary["total_expenses"] == Decimal("30000.00")

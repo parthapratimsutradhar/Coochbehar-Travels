@@ -23,6 +23,7 @@ from app.models.financial_account import FinancialAccount
 from app.models.financial_transaction import FinancialTransaction
 from app.models.financial_transaction_entry import FinancialTransactionEntry
 from app.models.trip_items import TripItem
+from app.services.vendor_payment_reporting import net_vendor_payment_expenses
 from app.schemas.financial_reports import (
     FinancialDashboardResponse,
     FinancialReportResponse,
@@ -47,6 +48,7 @@ class FinancialReportingService:
         query = self.db.query(func.coalesce(func.sum(FinancialTransaction.amount), 0)).filter(
             FinancialTransaction.status == FinancialTransactionStatus.COMPLETED
         )
+        vendor_payment_total = Decimal("0")
         if transaction_type is not None:
             query = query.filter(FinancialTransaction.transaction_type == transaction_type)
             if transaction_type == FinancialTransactionType.EXPENSE:
@@ -56,7 +58,23 @@ class FinancialReportingService:
                         FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
                     )
                 )
-        return Decimal(query.scalar() or 0)
+        if transaction_type in {None, FinancialTransactionType.EXPENSE}:
+            query = query.filter(
+                or_(
+                    FinancialTransaction.category.is_(None),
+                    FinancialTransaction.category != FinancialTransactionCategory.VENDOR_PAYMENT,
+                )
+            )
+            if transaction_type == FinancialTransactionType.EXPENSE:
+                query = query.filter(
+                    FinancialTransaction.category.in_([
+                        FinancialTransactionCategory.ADJUSTMENT,
+                        FinancialTransactionCategory.WALLET_DEBIT,
+                        FinancialTransactionCategory.BOOKING_REFUND,
+                    ])
+                )
+            vendor_payment_total = net_vendor_payment_expenses(self.db)
+        return Decimal(query.scalar() or 0) + vendor_payment_total
 
     def dashboard(self) -> FinancialDashboardResponse:
         revenue = Decimal(self.db.query(func.coalesce(func.sum(Booking.total_amount), 0)).filter(
@@ -70,19 +88,7 @@ class FinancialReportingService:
                 FinancialTransactionCategory.REFERRAL_REWARD,
             ]),
         ).scalar() or 0
-        expenses = self.db.query(func.coalesce(func.sum(FinancialTransaction.amount), 0)).filter(
-            FinancialTransaction.status == FinancialTransactionStatus.COMPLETED,
-            FinancialTransaction.category.in_([
-                FinancialTransactionCategory.VENDOR_PAYMENT,
-                FinancialTransactionCategory.ADJUSTMENT,
-                FinancialTransactionCategory.WALLET_DEBIT,
-                FinancialTransactionCategory.BOOKING_REFUND,
-            ]),
-            or_(
-                FinancialTransaction.expense_type.is_(None),
-                FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
-            ),
-        ).scalar() or 0
+        expenses = self._sum_transactions(FinancialTransactionType.EXPENSE)
         direct_cost = Decimal(self.db.query(func.coalesce(func.sum(TripItem.total_price), 0)).filter(TripItem.booking_id.is_not(None)).scalar() or 0)
         customer_outstanding = Decimal(self.db.query(func.coalesce(func.sum(Booking.due_amount), 0)).filter(
             Booking.due_amount > 0,
@@ -229,6 +235,12 @@ class FinancialReportingService:
                 FinancialTransaction.expense_type.is_(None),
                 FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
             )
+        ).filter(
+            or_(
+                FinancialTransaction.category != FinancialTransactionCategory.VENDOR_PAYMENT,
+                FinancialTransaction.external_reference.is_(None),
+                ~FinancialTransaction.external_reference.like("reversal:%"),
+            )
         )
         if start_dt:
             transactions = transactions.filter(FinancialTransaction.transaction_date >= start_dt)
@@ -306,9 +318,24 @@ class FinancialReportingService:
                     )
                 )
             rows = [{"transaction_id": str(item.id), "amount": item.amount, "status": item.status.value, "customer_id": str(item.customer_id) if item.customer_id else None, "vendor_id": str(item.vendor_id) if item.vendor_id else None, "booking_id": str(item.booking_id) if item.booking_id else None, "category": item.category, "payment_method": item.payment_method.value if item.payment_method else None, "transaction_date": item.transaction_date.isoformat(), "description": item.description} for item in query.all()]
-            totals = {"amount": sum((row["amount"] for row in rows if row["status"] == FinancialTransactionStatus.COMPLETED.value), Decimal(0))}
+            totals = {"amount": net_vendor_payment_expenses(
+                self.db,
+                start_date=start,
+                end_date=end,
+            )}
         elif normalized == "payment-method":
-            grouped = self.db.query(FinancialTransaction.payment_method, func.sum(FinancialTransaction.amount)).filter(FinancialTransaction.status == FinancialTransactionStatus.COMPLETED).group_by(FinancialTransaction.payment_method).all()
+            grouped = all_transactions.filter(
+                FinancialTransaction.status == FinancialTransactionStatus.COMPLETED
+            ).filter(
+                or_(
+                    FinancialTransaction.category != FinancialTransactionCategory.VENDOR_PAYMENT,
+                    FinancialTransaction.external_reference.is_(None),
+                    ~FinancialTransaction.external_reference.like("reversal:%"),
+                )
+            ).with_entities(
+                FinancialTransaction.payment_method,
+                func.sum(FinancialTransaction.amount),
+            ).group_by(FinancialTransaction.payment_method).all()
             rows = [{"payment_method": method.value if method else None, "amount": Decimal(amount or 0)} for method, amount in grouped]
             totals = {"amount": sum((row["amount"] for row in rows), Decimal(0))}
         else:

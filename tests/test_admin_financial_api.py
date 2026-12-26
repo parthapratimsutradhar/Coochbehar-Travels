@@ -1,5 +1,8 @@
+from contextlib import asynccontextmanager
 import uuid
+from datetime import datetime
 from io import BytesIO
+from decimal import Decimal
 
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
@@ -11,11 +14,13 @@ from sqlalchemy.pool import StaticPool
 
 compiles(JSONB, "sqlite")(lambda type_, compiler, **kw: "JSON")
 
-from app.core.enums import AccountRole, FinancialTransactionType
+from app.core.enums import AccountRole, PaymentMethod
 from app.db.database import get_db
 from app.main import fastapi_app as app
 from app.models.account import Account
 from app.models.base import Base
+from app.models.vendor import Vendor
+from app.services.financial_service import FinancialService
 from app.utils.security import create_access_token
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
@@ -35,7 +40,9 @@ def override_get_db():
         session.close()
 
 
-app.dependency_overrides[get_db] = override_get_db
+@asynccontextmanager
+async def _test_lifespan(_app):
+    yield
 
 
 def make_token(user: Account) -> str:
@@ -60,9 +67,11 @@ def setup_db():
     return user
 
 
-def test_admin_financial_transactions_and_reports_flow():
+def test_admin_financial_transactions_and_reports_flow(monkeypatch):
     user = setup_db()
     headers = {"Authorization": f"Bearer {make_token(user)}"}
+    monkeypatch.setattr(app.router, "lifespan_context", _test_lifespan)
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
 
     with TestClient(app) as client:
         create_response = client.post(
@@ -272,6 +281,7 @@ def test_admin_financial_transactions_and_reports_flow():
         assert delete_response.status_code == 200, delete_response.text
         assert delete_response.json()["message"] == "Financial transaction deleted successfully"
 
+
         list_response = client.get(
             "/api/v1/admin/financial/transactions?transaction_type=BOOKING_PAYMENT&search=booking",
             headers=headers,
@@ -320,3 +330,104 @@ def test_admin_financial_transactions_and_reports_flow():
         )
         assert delete_response.status_code == 200, delete_response.text
         assert delete_response.json()["message"] == "Financial transaction deleted successfully"
+
+
+def test_reversed_vendor_payment_is_zero_in_admin_reports_and_downloads(monkeypatch):
+    Base.metadata.create_all(bind=test_engine)
+    suffix = uuid.uuid4().hex[:8].upper()
+    user = Account(
+        account_code=f"ADM-REV-{suffix}",
+        name="Reversal Finance Admin",
+        email=f"finance-{suffix.lower()}@example.com",
+        mobile=f"+919{uuid.uuid4().int % 10**9:09d}",
+        role=AccountRole.ADMIN,
+        is_active=True,
+    )
+    vendor = Vendor(name=f"Reversal Vendor {suffix}", type="HOTEL")
+    session = TestingSessionLocal()
+    session.add_all([user, vendor])
+    session.commit()
+    financial_service = FinancialService(session)
+    reversed_payment = financial_service.record_vendor_payment(
+        amount=Decimal("50000"),
+        vendor_id=vendor.id,
+        booking_id=None,
+        currency="INR",
+        payment_method=PaymentMethod.CASH,
+        reference=f"reversed-payment-{suffix}",
+        description="reversed vendor settlement",
+        recorded_by_account_id=user.id,
+        transaction_date=datetime(2030, 1, 1, 12),
+    )
+    completed_payment = financial_service.record_vendor_payment(
+        amount=Decimal("12500"),
+        vendor_id=vendor.id,
+        booking_id=None,
+        currency="INR",
+        payment_method=PaymentMethod.CASH,
+        reference=f"completed-payment-{suffix}",
+        description="completed vendor settlement",
+        recorded_by_account_id=user.id,
+        transaction_date=datetime(2030, 1, 1, 12),
+    )
+    reversal = financial_service.reverse_transaction(
+        transaction_id=reversed_payment.id,
+        actor_id=user.id,
+        reason="duplicate",
+    )
+    reversed_payment_id = reversed_payment.id
+    reversed_payment_code = reversed_payment.transaction_code
+    completed_payment_id = completed_payment.id
+    completed_payment_code = completed_payment.transaction_code
+    reversal_id = reversal.id
+    reversal_code = reversal.transaction_code
+    headers = {"Authorization": f"Bearer {make_token(user)}"}
+    session.close()
+
+    monkeypatch.setattr(app.router, "lifespan_context", _test_lifespan)
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    with TestClient(app) as client:
+        period = "start_date=2030-01-01&end_date=2030-01-01"
+        stats = client.get(
+            f"/api/v1/admin/financial/statistics?{period}",
+            headers=headers,
+        )
+        report = client.get(
+            f"/api/v1/admin/financial/reports?report_type=expenses&{period}",
+            headers=headers,
+        )
+        download = client.post(
+            "/api/v1/admin/financial/download",
+            json={
+                "format": "csv",
+                "report_type": "expenses",
+                "period": "monthly",
+                "start_date": "2030-01-01",
+                "end_date": "2030-01-01",
+            },
+            headers=headers,
+        )
+        history = client.get(
+            "/api/v1/admin/financial/transactions?transaction_type=EXPENSE&page=1&page_size=100",
+            headers=headers,
+        )
+
+    assert stats.status_code == 200, stats.text
+    assert stats.json()["data"]["total_expenses"] == "12500.00"
+    assert report.status_code == 200, report.text
+    report_data = report.json()["data"]
+    assert report_data["totals"]["expenses"] == "12500.00"
+    report_ids = {row["id"] for row in report_data["rows"]}
+    assert str(completed_payment_id) in report_ids
+    assert str(reversed_payment_id) not in report_ids
+    assert str(reversal_id) not in report_ids
+
+    assert download.status_code == 200, download.text
+    assert completed_payment_code in download.text
+    assert reversed_payment_code not in download.text
+    assert reversal_code not in download.text
+
+    assert history.status_code == 200, history.text
+    history_ids = {row["id"] for row in history.json()["data"]}
+    assert str(reversed_payment_id) in history_ids
+    assert str(reversal_id) in history_ids

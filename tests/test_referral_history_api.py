@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -9,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.deps import get_current_customer
 from app.core.enums import AccountRole, BookingSource, BookingStatus, LeadSource, ReferralStatus, TourType
 from app.db.database import get_db
-from app.main import app
+from app.main import fastapi_app as app
 from app.models.account import Account
 from app.models.base import Base
 from app.models.booking import Booking
@@ -26,7 +27,13 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def test_customer_referral_history_includes_reward_and_booking_details():
+@asynccontextmanager
+async def _test_lifespan(_app):
+    yield
+
+
+def test_customer_referral_history_includes_reward_and_booking_details(monkeypatch):
+    monkeypatch.setattr(app.router, "lifespan_context", _test_lifespan)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     referrer = Account(
@@ -102,8 +109,8 @@ def test_customer_referral_history_includes_reward_and_booking_details():
     def override_get_db():
         yield db
 
-    app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_current_customer] = lambda: referrer
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    monkeypatch.setitem(app.dependency_overrides, get_current_customer, lambda: referrer)
     try:
         with TestClient(app) as client:
             code_response = client.get("/api/v1/referrals/code")
@@ -122,7 +129,6 @@ def test_customer_referral_history_includes_reward_and_booking_details():
 
             response = client.get("/api/v1/referrals", params={"page": 1, "page_size": 10})
     finally:
-        app.dependency_overrides.clear()
         db.close()
         Base.metadata.drop_all(bind=engine)
 

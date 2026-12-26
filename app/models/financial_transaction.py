@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -178,7 +178,7 @@ class FinancialTransaction(BaseEntity):
     transaction_date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), 
         nullable=False, 
-        default=datetime.utcnow
+        default=lambda: datetime.now(timezone.utc)
     )
     
     created_by_account_id: Mapped[uuid.UUID | None] = mapped_column(
