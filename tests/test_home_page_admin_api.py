@@ -179,6 +179,40 @@ def test_draft_isolation_publish_archive_restore_and_audit(client):
         assert old_published.status == "archived"
 
 
+def test_bulk_delete_archived_versions_preserves_draft_and_published(client):
+    test_client, test_session, actor = client
+    archived_ids = [uuid4(), uuid4()]
+    published_id = uuid4()
+    draft_id = uuid4()
+    with test_session() as db:
+        db.add_all([
+            HomePageVersion(id=archived_ids[0], status="archived", config=_config("#111111")),
+            HomePageVersion(id=archived_ids[1], status="archived", config=_config("#222222")),
+            HomePageVersion(id=published_id, status="published", config=_config("#333333")),
+            HomePageVersion(id=draft_id, status="draft", config=_config("#444444")),
+        ])
+        db.commit()
+
+    actor["user"] = _account(AccountRole.STAFF)
+    staff_response = test_client.delete("/api/v1/admin/home-page/versions/archived")
+    assert staff_response.status_code == 403
+
+    actor["user"] = _account(AccountRole.ADMIN)
+    response = test_client.delete("/api/v1/admin/home-page/versions/archived")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["deletedCount"] == 2
+    with test_session() as db:
+        assert db.get(HomePageVersion, archived_ids[0]) is None
+        assert db.get(HomePageVersion, archived_ids[1]) is None
+        assert db.get(HomePageVersion, published_id).status == "published"
+        assert db.get(HomePageVersion, draft_id).status == "draft"
+        deleted_audits = db.scalars(
+            select(AuditLog).where(AuditLog.action == "DELETE")
+        ).all()
+        assert {audit.entity_id for audit in deleted_audits} == set(archived_ids)
+
+
 def test_invalid_config_returns_precise_paths_and_rejects_unknown_dynamic_filters(client):
     test_client, _, _ = client
     draft = test_client.get("/api/v1/admin/home-page/draft").json()["data"]

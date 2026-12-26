@@ -198,6 +198,23 @@ def list_home_page_versions(
     )
 
 
+@router.delete(
+    "/versions/archived",
+    response_model=SuccessResponse[dict],
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+    summary="Delete all archived home page versions",
+)
+def delete_archived_home_page_versions(
+    current_user: Account = Depends(get_current_admin_only),
+    db: Session = Depends(get_db),
+):
+    deleted_count = HomePageService(db).delete_archived_versions(current_user=current_user)
+    return SuccessResponse(
+        message="Archived home page versions deleted successfully",
+        data={"deletedCount": deleted_count},
+    )
+
+
 @router.post(
     "/versions/{version_id}/restore",
     response_model=SuccessResponse[HomePageDraftResponse],

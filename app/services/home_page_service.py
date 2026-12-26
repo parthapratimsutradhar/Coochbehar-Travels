@@ -245,6 +245,32 @@ class HomePageService:
         ).all()
         return versions, total
 
+    def delete_archived_versions(self, *, current_user: Account) -> int:
+        archived_versions = self.db.scalars(
+            select(HomePageVersion).where(HomePageVersion.status == "archived")
+        ).all()
+        for version in archived_versions:
+            AuditRepository(self.db).add_change(
+                account_id=current_user.id,
+                entity_type="home_page_version",
+                entity_id=version.id,
+                action="DELETE",
+                old_values={"version_id": str(version.id), "status": version.status},
+                new_values={},
+            )
+            self.db.delete(version)
+
+        if not archived_versions:
+            return 0
+
+        try:
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("Could not delete archived home page versions")
+            raise
+        return len(archived_versions)
+
     def get_published(self) -> HomePageVersion | None:
         return self.db.scalar(
             select(HomePageVersion).where(HomePageVersion.status == "published")
