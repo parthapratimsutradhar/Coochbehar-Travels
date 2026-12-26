@@ -5,8 +5,8 @@ from decimal import Decimal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin_or_staff
-from app.core.enums import BookingStatus, TourType
+from app.api.deps import get_current_admin_only, get_current_admin_or_staff
+from app.core.enums import BookingStatus, FinancialExpenseApprovalStatus, TourType
 from app.db.database import get_db
 from app.models.account import Account
 from app.schemas.financial_reports import (
@@ -55,6 +55,41 @@ def create_transaction(
 
 
 @router.get(
+    "/transactions/{transaction_id}/voucher.pdf",
+    response_class=Response,
+    summary="Download a transaction voucher",
+)
+def download_transaction_voucher(
+    transaction_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+) -> Response:
+    del current_user
+    filename, pdf_content = FinancialTransactionService(db).get_transaction_voucher(transaction_id)
+    return Response(
+        content=pdf_content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'},
+    )
+
+
+@router.post(
+    "/transactions/{transaction_id}/approve",
+    response_model=ActionResponse,
+    status_code=status.HTTP_200_OK,
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    summary="Approve a pending expense",
+)
+def approve_expense_transaction(
+    transaction_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_only),
+):
+    FinancialTransactionService(db).approve_expense(transaction_id, current_user)
+    return ActionResponse(message="Expense approved successfully")
+
+
+@router.get(
     "/transactions",
     response_model=PaginatedResponse[FinancialTransactionResponse],
     status_code=status.HTTP_200_OK,
@@ -68,6 +103,7 @@ def list_transactions(
     transaction_type: str | None = Query(default=None),
     category: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    approval_status: FinancialExpenseApprovalStatus | None = Query(default=None),
     booking_id: uuid.UUID | None = Query(default=None),
     customer_id: uuid.UUID | None = Query(default=None),
     vendor_id: uuid.UUID | None = Query(default=None),
@@ -82,6 +118,7 @@ def list_transactions(
         transaction_type=transaction_type,
         category=category,
         status=status,
+        approval_status=approval_status.value if approval_status else None,
         booking_id=booking_id,
         customer_id=customer_id,
         vendor_id=vendor_id,
@@ -262,7 +299,7 @@ def delete_transaction(
     current_user: Account = Depends(get_current_admin_or_staff),
 ):
     service = FinancialTransactionService(db)
-    service.delete_transaction(transaction_id)
+    service.delete_transaction(transaction_id, current_user)
     return ActionResponse(message="Financial transaction deleted successfully")
 
 

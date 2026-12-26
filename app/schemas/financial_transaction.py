@@ -6,6 +6,8 @@ from pydantic import ConfigDict, Field
 
 from app.core.enums import (
     FinancialExportFormat,
+    FinancialExpenseApprovalStatus,
+    FinancialExpenseType,
     FinancialPeriod,
     FinancialReportType,
     FinancialTransactionStatus,
@@ -34,6 +36,9 @@ class FinancialTransactionBase(SchemaBase):
     vendor_id: UUID | None = None
     booking_id: UUID | None = None
     customer_id: UUID | None = None
+    expense_type: FinancialExpenseType | None = None
+    hotel_id: UUID | None = None
+    vehicle_id: UUID | None = None
     reference: str | None = Field(default=None, max_length=255)
 
 
@@ -53,6 +58,9 @@ class FinancialTransactionUpdate(SchemaBase):
     vendor_id: UUID | None = None
     booking_id: UUID | None = None
     customer_id: UUID | None = None
+    expense_type: FinancialExpenseType | None = None
+    hotel_id: UUID | None = None
+    vehicle_id: UUID | None = None
     reference: str | None = Field(default=None, max_length=255)
 
 
@@ -86,6 +94,14 @@ class FinancialTransactionResponse(FinancialTransactionBase):
 
     id: UUID
     booking_code: str | None = None
+    vendor_name: str | None = None
+    customer_name: str | None = None
+    hotel_name: str | None = None
+    vehicle_name: str | None = None
+    expense_approval_status: FinancialExpenseApprovalStatus | None = None
+    approved_by_account_id: UUID | None = None
+    approved_by_name: str | None = None
+    approved_at: datetime | None = None
     created_by: FinancialTransactionAccountSummaryResponse | None = None
     created_by_account_id: UUID | None = None
     created_at: datetime | None = None
@@ -122,6 +138,17 @@ def financial_transaction_response(transaction) -> FinancialTransactionResponse:
             "vendor_id": transaction.vendor_id,
             "booking_id": transaction.booking_id,
             "customer_id": transaction.customer_id,
+            "expense_type": transaction.expense_type,
+            "hotel_id": transaction.hotel_id,
+            "vehicle_id": transaction.vehicle_id,
+            "vendor_name": transaction.vendor.name if transaction.vendor else None,
+            "customer_name": transaction.customer.name if transaction.customer else None,
+            "hotel_name": transaction.hotel.name if transaction.hotel else None,
+            "vehicle_name": transaction.vehicle.name if transaction.vehicle else None,
+            "expense_approval_status": transaction.expense_approval_status,
+            "approved_by_account_id": transaction.approved_by_account_id,
+            "approved_by_name": transaction.approved_by_account.name if transaction.approved_by_account else None,
+            "approved_at": transaction.approved_at,
             "reference": transaction.reference,
             "booking_code": transaction.booking.booking_code if transaction.booking else None,
             "created_by": (

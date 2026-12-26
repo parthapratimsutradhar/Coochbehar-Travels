@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.enums import (
     BookingStatus,
+    FinancialExpenseApprovalStatus,
     FinancialAccountOwnerType,
     FinancialAccountType,
     FinancialTransactionCategory,
@@ -48,6 +49,13 @@ class FinancialReportingService:
         )
         if transaction_type is not None:
             query = query.filter(FinancialTransaction.transaction_type == transaction_type)
+            if transaction_type == FinancialTransactionType.EXPENSE:
+                query = query.filter(
+                    or_(
+                        FinancialTransaction.expense_type.is_(None),
+                        FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
+                    )
+                )
         return Decimal(query.scalar() or 0)
 
     def dashboard(self) -> FinancialDashboardResponse:
@@ -70,6 +78,10 @@ class FinancialReportingService:
                 FinancialTransactionCategory.WALLET_DEBIT,
                 FinancialTransactionCategory.BOOKING_REFUND,
             ]),
+            or_(
+                FinancialTransaction.expense_type.is_(None),
+                FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
+            ),
         ).scalar() or 0
         direct_cost = Decimal(self.db.query(func.coalesce(func.sum(TripItem.total_price), 0)).filter(TripItem.booking_id.is_not(None)).scalar() or 0)
         customer_outstanding = Decimal(self.db.query(func.coalesce(func.sum(Booking.due_amount), 0)).filter(
@@ -212,6 +224,11 @@ class FinancialReportingService:
         all_transactions = self.db.query(FinancialTransaction)
         transactions = all_transactions.filter(
             FinancialTransaction.status == FinancialTransactionStatus.COMPLETED
+        ).filter(
+            or_(
+                FinancialTransaction.expense_type.is_(None),
+                FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
+            )
         )
         if start_dt:
             transactions = transactions.filter(FinancialTransaction.transaction_date >= start_dt)
@@ -267,11 +284,27 @@ class FinancialReportingService:
                 query = all_transactions.filter(
                     FinancialTransaction.category == FinancialTransactionCategory.VENDOR_PAYMENT,
                     FinancialTransaction.status.in_([FinancialTransactionStatus.COMPLETED, FinancialTransactionStatus.REVERSED]),
+                ).filter(
+                    or_(
+                        FinancialTransaction.expense_type.is_(None),
+                        FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
+                    )
                 )
             elif transaction_category:
                 query = transactions.filter(FinancialTransaction.category == transaction_category)
             else:
-                query = all_transactions.filter(FinancialTransaction.category.in_([FinancialTransactionCategory.WALLET_CREDIT, FinancialTransactionCategory.WALLET_DEBIT, FinancialTransactionCategory.ADJUSTMENT]))
+                query = all_transactions.filter(
+                    FinancialTransaction.category.in_([
+                        FinancialTransactionCategory.WALLET_CREDIT,
+                        FinancialTransactionCategory.WALLET_DEBIT,
+                        FinancialTransactionCategory.ADJUSTMENT,
+                    ])
+                ).filter(
+                    or_(
+                        FinancialTransaction.expense_type.is_(None),
+                        FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
+                    )
+                )
             rows = [{"transaction_id": str(item.id), "amount": item.amount, "status": item.status.value, "customer_id": str(item.customer_id) if item.customer_id else None, "vendor_id": str(item.vendor_id) if item.vendor_id else None, "booking_id": str(item.booking_id) if item.booking_id else None, "category": item.category, "payment_method": item.payment_method.value if item.payment_method else None, "transaction_date": item.transaction_date.isoformat(), "description": item.description} for item in query.all()]
             totals = {"amount": sum((row["amount"] for row in rows if row["status"] == FinancialTransactionStatus.COMPLETED.value), Decimal(0))}
         elif normalized == "payment-method":

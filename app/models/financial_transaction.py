@@ -70,6 +70,33 @@ class FinancialTransaction(BaseEntity):
         nullable=True, 
         index=True
     )
+
+    expense_type: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+
+    expense_approval_status: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+
+    approved_by_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    hotel_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("hotels.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    vehicle_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("vehicles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     
     booking_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), 
@@ -166,6 +193,11 @@ class FinancialTransaction(BaseEntity):
     )
 
     booking = relationship("Booking", foreign_keys=[booking_id])
+    customer = relationship("Account", foreign_keys=[customer_id])
+    vendor = relationship("Vendor", foreign_keys=[vendor_id])
+    hotel = relationship("Hotel", foreign_keys=[hotel_id])
+    vehicle = relationship("Vehicle", foreign_keys=[vehicle_id])
+    approved_by_account = relationship("Account", foreign_keys=[approved_by_account_id])
     created_by_account = relationship("Account", foreign_keys=[created_by_account_id])
 
     entries: Mapped[list["FinancialTransactionEntry"]] = relationship(

@@ -223,6 +223,20 @@ class FinancialTransactionType(AppEnum):
     INCOME = "INCOME"
     EXPENSE = "EXPENSE"
 
+
+class FinancialExpenseType(AppEnum):
+    VENDOR_PAYMENT = "VENDOR_PAYMENT"
+    HOTEL = "HOTEL"
+    VEHICLE = "VEHICLE"
+    OFFICE_EXPENDITURE = "OFFICE_EXPENDITURE"
+    OTHER = "OTHER"
+
+
+class FinancialExpenseApprovalStatus(AppEnum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+
+
 class FinancialTransactionCategory(AppEnum):
     REFERRAL_INCOME = "REFERRAL_INCOME"
     BOOKING_PAYMENT = "BOOKING_PAYMENT"

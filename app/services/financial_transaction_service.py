@@ -1,7 +1,7 @@
 import csv
 import io
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Iterable
 
@@ -13,7 +13,10 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import (
+    AccountRole,
     BookingStatus,
+    FinancialExpenseApprovalStatus,
+    FinancialExpenseType,
     FinancialTransactionCategory,
     FinancialTransactionStatus,
     FinancialTransactionType,
@@ -22,6 +25,10 @@ from app.core.enums import (
 from app.models.account import Account
 from app.models.booking import Booking
 from app.models.financial_transaction import FinancialTransaction
+from app.models.hotel import Hotel
+from app.models.vehicle import Vehicle
+from app.models.vendor import Vendor
+from app.services.financial_voucher_pdf_service import build_financial_voucher_pdf
 
 
 class FinancialTransactionService:
@@ -167,6 +174,73 @@ class FinancialTransactionService:
         except ValueError:
             return PaymentMethod.OTHER
 
+    @staticmethod
+    def _resolve_expense_type(value: Any, category: Any, vendor_id: uuid.UUID | None) -> FinancialExpenseType:
+        raw_type = getattr(value, "value", value)
+        if raw_type:
+            try:
+                return FinancialExpenseType(str(raw_type).strip().upper())
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Unsupported expense type: {raw_type}",
+                ) from exc
+
+        raw_category = getattr(category, "value", category)
+        normalized_category = str(raw_category or "").strip().upper().replace(" ", "_")
+        if normalized_category in {"VENDOR", "VENDOR_PAYMENT"} or vendor_id:
+            return FinancialExpenseType.VENDOR_PAYMENT
+        if normalized_category in {"HOTEL", "HOTEL_EXPENSE"}:
+            return FinancialExpenseType.HOTEL
+        if normalized_category in {"VEHICLE", "VEHICLE_EXPENSE"}:
+            return FinancialExpenseType.VEHICLE
+        if normalized_category in {
+            "OTHER",
+            "MISCELLANEOUS",
+            "MISCELLANEOUS_EXPENSE",
+            "BOOKING_REFUND",
+            "WALLET_DEBIT",
+        }:
+            return FinancialExpenseType.OTHER
+        return FinancialExpenseType.OFFICE_EXPENDITURE
+
+    @staticmethod
+    def _category_for_expense(expense_type: FinancialExpenseType) -> FinancialTransactionCategory:
+        if expense_type == FinancialExpenseType.VENDOR_PAYMENT:
+            return FinancialTransactionCategory.VENDOR_PAYMENT
+        return FinancialTransactionCategory.ADJUSTMENT
+
+    def _validate_transaction_references(self, transaction: FinancialTransaction) -> None:
+        booking = self.db.get(Booking, transaction.booking_id) if transaction.booking_id else None
+        if transaction.booking_id and booking is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+        customer = self.db.get(Account, transaction.customer_id) if transaction.customer_id else None
+        if transaction.customer_id and customer is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
+        if booking and customer and booking.customer_id != customer.id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="The selected customer does not belong to the selected booking.",
+            )
+        if transaction.vendor_id and self.db.get(Vendor, transaction.vendor_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found.")
+        if transaction.hotel_id and self.db.get(Hotel, transaction.hotel_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hotel not found.")
+        if transaction.vehicle_id and self.db.get(Vehicle, transaction.vehicle_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found.")
+
+    @staticmethod
+    def _ensure_transaction_editable(transaction: FinancialTransaction, actor: Account) -> None:
+        is_approved_expense = (
+            transaction.transaction_type == FinancialTransactionType.EXPENSE
+            and transaction.expense_approval_status != FinancialExpenseApprovalStatus.PENDING.value
+        )
+        if is_approved_expense and actor.role != AccountRole.ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only an admin can edit or delete an approved expense.",
+            )
+
     def create_transaction(self, payload: Any, actor: Account) -> FinancialTransaction:
         raw_transaction_type = getattr(payload, "transaction_type", None)
         transaction_type = self.normalize_transaction_type(raw_transaction_type)
@@ -175,7 +249,50 @@ class FinancialTransactionService:
             legacy_type = getattr(raw_transaction_type, "value", raw_transaction_type)
             if str(legacy_type).strip().upper() not in {"INCOME", "EXPENSE"}:
                 category_value = str(legacy_type)
-        category = self.normalize_category(category_value)
+        expense_type = None
+        approval_status = None
+        if transaction_type == FinancialTransactionType.EXPENSE:
+            expense_type = self._resolve_expense_type(
+                getattr(payload, "expense_type", None),
+                category_value,
+                getattr(payload, "vendor_id", None),
+            )
+            if expense_type == FinancialExpenseType.VENDOR_PAYMENT and getattr(payload, "vendor_id", None) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Select a vendor for vendor expenses.",
+                )
+            if expense_type == FinancialExpenseType.HOTEL and getattr(payload, "hotel_id", None) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Select a hotel for hotel expenses.",
+                )
+            if expense_type == FinancialExpenseType.VEHICLE and getattr(payload, "vehicle_id", None) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Select a vehicle for vehicle expenses.",
+                )
+            legacy_category = str(getattr(category_value, "value", category_value) or "").strip().upper()
+            if (
+                getattr(payload, "expense_type", None) is None
+                and legacy_category in {"BOOKING_REFUND", "WALLET_DEBIT"}
+            ):
+                category = self.normalize_category(category_value)
+            else:
+                category = self._category_for_expense(expense_type)
+            approval_status = FinancialExpenseApprovalStatus.PENDING.value
+        else:
+            if (
+                getattr(payload, "expense_type", None) is not None
+                or getattr(payload, "hotel_id", None) is not None
+                or getattr(payload, "vehicle_id", None) is not None
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Expense type, hotel, and vehicle references can only be used for expenses.",
+                )
+        if transaction_type != FinancialTransactionType.EXPENSE:
+            category = self.normalize_category(category_value)
         amount = Decimal(str(getattr(payload, "amount")))
         if amount <= 0:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Amount must be greater than zero.")
@@ -187,6 +304,10 @@ class FinancialTransactionService:
             metadata["booking_id"] = str(payload.booking_id)
         if getattr(payload, "customer_id", None) is not None:
             metadata["customer_id"] = str(payload.customer_id)
+        if getattr(payload, "hotel_id", None) is not None:
+            metadata["hotel_id"] = str(payload.hotel_id)
+        if getattr(payload, "vehicle_id", None) is not None:
+            metadata["vehicle_id"] = str(payload.vehicle_id)
 
         transaction = FinancialTransaction(
             transaction_code=f"FT-{uuid.uuid4().hex[:20].upper()}",
@@ -200,11 +321,16 @@ class FinancialTransactionService:
             vendor_id=getattr(payload, "vendor_id", None),
             booking_id=getattr(payload, "booking_id", None),
             customer_id=getattr(payload, "customer_id", None),
+            expense_type=expense_type.value if expense_type else None,
+            expense_approval_status=approval_status,
+            hotel_id=getattr(payload, "hotel_id", None),
+            vehicle_id=getattr(payload, "vehicle_id", None),
             metadata_=metadata or None,
             transaction_date=getattr(payload, "transaction_date", None) or datetime.utcnow(),
             created_by_account_id=actor.id,
             status=self.normalize_status(getattr(payload, "status", None)),
         )
+        self._validate_transaction_references(transaction)
         self.db.add(transaction)
         payment_amount = self._booking_payment_amount(transaction)
         if transaction.booking_id is not None and payment_amount:
@@ -226,6 +352,7 @@ class FinancialTransactionService:
         transaction_type: str | None = None,
         category: str | None = None,
         status: str | None = None,
+        approval_status: str | None = None,
         booking_id: uuid.UUID | None = None,
         customer_id: uuid.UUID | None = None,
         vendor_id: uuid.UUID | None = None,
@@ -239,6 +366,11 @@ class FinancialTransactionService:
         query = self.db.query(FinancialTransaction).options(
             joinedload(FinancialTransaction.booking),
             joinedload(FinancialTransaction.created_by_account),
+            joinedload(FinancialTransaction.customer),
+            joinedload(FinancialTransaction.vendor),
+            joinedload(FinancialTransaction.hotel),
+            joinedload(FinancialTransaction.vehicle),
+            joinedload(FinancialTransaction.approved_by_account),
         )
         if transaction_type:
             normalized_type = transaction_type.strip().upper()
@@ -254,6 +386,14 @@ class FinancialTransactionService:
             query = query.filter(FinancialTransaction.category == self.normalize_category(category))
         if status:
             query = query.filter(FinancialTransaction.status == self.normalize_status(status))
+        if approval_status:
+            normalized_approval_status = approval_status.strip().upper()
+            if normalized_approval_status not in {value.value for value in FinancialExpenseApprovalStatus}:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported expense approval status: {approval_status}",
+                )
+            query = query.filter(FinancialTransaction.expense_approval_status == normalized_approval_status)
         if booking_id:
             query = query.filter(FinancialTransaction.booking_id == booking_id)
         if customer_id:
@@ -295,8 +435,11 @@ class FinancialTransactionService:
 
     def update_transaction(self, transaction_id: uuid.UUID, payload: Any, actor: Account) -> FinancialTransaction:
         transaction = self.get_transaction(transaction_id)
+        self._ensure_transaction_editable(transaction, actor)
         previous_booking_id = transaction.booking_id
         previous_payment_amount = self._booking_payment_amount(transaction)
+        previous_type = transaction.transaction_type
+        fields_set = getattr(payload, "model_fields_set", set())
         if payload.amount is not None:
             amount = Decimal(str(payload.amount))
             if amount <= 0:
@@ -304,7 +447,7 @@ class FinancialTransactionService:
             transaction.amount = amount
         if payload.transaction_type is not None:
             transaction.transaction_type = self.normalize_transaction_type(payload.transaction_type)
-        if payload.category is not None:
+        if payload.category is not None and transaction.transaction_type != FinancialTransactionType.EXPENSE:
             transaction.category = self.normalize_category(payload.category)
         if payload.description is not None:
             transaction.description = payload.description
@@ -324,6 +467,37 @@ class FinancialTransactionService:
             transaction.customer_id = payload.customer_id
         if payload.reference is not None:
             transaction.reference = payload.reference
+        for field in ("vendor_id", "booking_id", "customer_id", "hotel_id", "vehicle_id"):
+            if field in fields_set:
+                setattr(transaction, field, getattr(payload, field))
+
+        if transaction.transaction_type == FinancialTransactionType.EXPENSE:
+            if previous_type != FinancialTransactionType.EXPENSE:
+                transaction.expense_approval_status = FinancialExpenseApprovalStatus.PENDING.value
+                transaction.approved_by_account_id = None
+                transaction.approved_at = None
+            expense_type = self._resolve_expense_type(
+                payload.expense_type if "expense_type" in fields_set else transaction.expense_type,
+                payload.category if payload.category is not None else transaction.category,
+                transaction.vendor_id,
+            )
+            transaction.expense_type = expense_type.value
+            transaction.category = self._category_for_expense(expense_type)
+            if expense_type == FinancialExpenseType.VENDOR_PAYMENT and transaction.vendor_id is None:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select a vendor for vendor expenses.")
+            if expense_type == FinancialExpenseType.HOTEL and transaction.hotel_id is None:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select a hotel for hotel expenses.")
+            if expense_type == FinancialExpenseType.VEHICLE and transaction.vehicle_id is None:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select a vehicle for vehicle expenses.")
+        else:
+            if previous_type == FinancialTransactionType.EXPENSE:
+                transaction.vendor_id = None
+                transaction.hotel_id = None
+                transaction.vehicle_id = None
+                transaction.expense_approval_status = None
+                transaction.approved_by_account_id = None
+                transaction.approved_at = None
+            transaction.expense_type = None
 
         next_payment_amount = self._booking_payment_amount(transaction)
         booking_ids_to_reconcile: set[uuid.UUID] = set()
@@ -335,25 +509,54 @@ class FinancialTransactionService:
             self.reconcile_booking_financials(booking_ids_to_reconcile)
 
         metadata = dict(transaction.metadata_ or {})
-        if payload.vendor_id is not None:
-            metadata["vendor_id"] = str(payload.vendor_id)
-        if payload.booking_id is not None:
-            metadata["booking_id"] = str(payload.booking_id)
-        if payload.customer_id is not None:
-            metadata["customer_id"] = str(payload.customer_id)
+        for field in ("vendor_id", "booking_id", "customer_id", "hotel_id", "vehicle_id"):
+            if field in fields_set:
+                value = getattr(payload, field)
+                if value is None:
+                    metadata.pop(field, None)
+                else:
+                    metadata[field] = str(value)
         transaction.metadata_ = metadata or None
         transaction.created_by_account_id = transaction.created_by_account_id or actor.id
+        self._validate_transaction_references(transaction)
         self.db.commit()
         self.db.refresh(transaction)
         return transaction
 
-    def delete_transaction(self, transaction_id: uuid.UUID) -> None:
+    def delete_transaction(self, transaction_id: uuid.UUID, actor: Account) -> None:
         transaction = self.get_transaction(transaction_id)
+        self._ensure_transaction_editable(transaction, actor)
         payment_amount = self._booking_payment_amount(transaction)
         transaction.status = FinancialTransactionStatus.CANCELLED
         if transaction.booking_id is not None and payment_amount:
             self.reconcile_booking_financials({transaction.booking_id})
         self.db.commit()
+
+    def approve_expense(self, transaction_id: uuid.UUID, actor: Account) -> FinancialTransaction:
+        transaction = self.get_transaction(transaction_id)
+        if transaction.transaction_type != FinancialTransactionType.EXPENSE:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only expense transactions can be approved.",
+            )
+        if transaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value:
+            return transaction
+        if not transaction.expense_type:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This expense is missing its expense type and cannot be approved.",
+            )
+        transaction.expense_approval_status = FinancialExpenseApprovalStatus.APPROVED.value
+        transaction.approved_by_account_id = actor.id
+        transaction.approved_at = datetime.now(timezone.utc)
+        self.db.commit()
+        self.db.refresh(transaction)
+        return transaction
+
+    def get_transaction_voucher(self, transaction_id: uuid.UUID) -> tuple[str, bytes]:
+        transaction = self.get_transaction(transaction_id)
+        filename = f"{transaction.transaction_code}-voucher"
+        return filename, build_financial_voucher_pdf(transaction)
 
     def get_summary(self, start_date: date | None = None, end_date: date | None = None) -> dict[str, Decimal | str | None]:
         query = self.db.query(FinancialTransaction).filter(FinancialTransaction.status == FinancialTransactionStatus.COMPLETED)
@@ -368,6 +571,12 @@ class FinancialTransactionService:
         referral_income = Decimal("0")
         for transaction in transactions:
             category = transaction.category
+            if (
+                transaction.transaction_type == FinancialTransactionType.EXPENSE
+                and transaction.expense_type
+                and transaction.expense_approval_status != FinancialExpenseApprovalStatus.APPROVED.value
+            ):
+                continue
             if category in {
                 FinancialTransactionCategory.BOOKING_PAYMENT,
                 FinancialTransactionCategory.WALLET_CREDIT,
@@ -420,6 +629,12 @@ class FinancialTransactionService:
                     ]
                 )
             )
+            query = query.filter(
+                or_(
+                    FinancialTransaction.expense_type.is_(None),
+                    FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
+                )
+            )
         elif normalized == "referral_income":
             query = query.filter(FinancialTransaction.category == FinancialTransactionCategory.REFERRAL_REWARD)
         else:
@@ -434,6 +649,12 @@ class FinancialTransactionService:
                         FinancialTransactionCategory.WALLET_DEBIT,
                         FinancialTransactionCategory.BOOKING_REFUND,
                     ]
+                )
+            )
+            query = query.filter(
+                or_(
+                    FinancialTransaction.expense_type.is_(None),
+                    FinancialTransaction.expense_approval_status == FinancialExpenseApprovalStatus.APPROVED.value,
                 )
             )
 

@@ -1,6 +1,8 @@
 import uuid
+from io import BytesIO
 
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from sqlalchemy import create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
@@ -89,6 +91,18 @@ def test_admin_financial_transactions_and_reports_flow():
         assert "creditor" not in data
         assert "debtor" not in data
 
+        income_voucher = client.get(
+            f"/api/v1/admin/financial/transactions/{data['id']}/voucher.pdf",
+            headers=headers,
+        )
+        assert income_voucher.status_code == 200, income_voucher.text
+        income_voucher_text = "\n".join(
+            page.extract_text() or ""
+            for page in PdfReader(BytesIO(income_voucher.content)).pages
+        )
+        assert "INCOME VOUCHER" in income_voucher_text
+        assert "INR 2,500.50" in income_voucher_text
+
         stats_response = client.get(
             "/api/v1/admin/financial/statistics?period=monthly&start_date=2026-09-01&end_date=2026-09-30",
             headers=headers,
@@ -110,6 +124,138 @@ def test_admin_financial_transactions_and_reports_flow():
         )
         assert download_response.status_code == 200, download_response.text
         assert download_response.headers["content-type"].startswith("text/csv")
+
+        staff = Account(
+            account_code="STAFF-FIN-001",
+            name="Finance Staff",
+            email="finance-staff@example.com",
+            mobile="+919000000098",
+            role=AccountRole.STAFF,
+            is_active=True,
+        )
+        session = TestingSessionLocal()
+        session.add(staff)
+        session.commit()
+        session.refresh(staff)
+        staff_headers = {"Authorization": f"Bearer {make_token(staff)}"}
+        session.close()
+
+        expense_response = client.post(
+            "/api/v1/admin/financial/transactions",
+            json={
+                "transaction_type": "EXPENSE",
+                "category": "ADJUSTMENT",
+                "expense_type": "OFFICE_EXPENDITURE",
+                "amount": "125.50",
+                "description": "Office tea and supplies",
+                "transaction_date": "2026-09-02T10:00:00",
+                "status": "COMPLETED",
+            },
+            headers=staff_headers,
+        )
+        assert expense_response.status_code == 201, expense_response.text
+        pending_expense_list = client.get(
+            "/api/v1/admin/financial/transactions?transaction_type=EXPENSE&search=Office%20tea",
+            headers=headers,
+        )
+        assert pending_expense_list.status_code == 200, pending_expense_list.text
+        pending_expense = pending_expense_list.json()["data"][0]
+        expense_id = pending_expense["id"]
+        assert pending_expense["expense_type"] == "OFFICE_EXPENDITURE"
+        assert pending_expense["expense_approval_status"] == "PENDING"
+
+        pending_edit = client.put(
+            f"/api/v1/admin/financial/transactions/{expense_id}",
+            json={"expense_type": "OTHER", "description": "Office tea and other supplies"},
+            headers=staff_headers,
+        )
+        assert pending_edit.status_code == 200, pending_edit.text
+        updated_pending_list = client.get(
+            f"/api/v1/admin/financial/transactions?transaction_type=EXPENSE&search=other%20supplies",
+            headers=headers,
+        )
+        assert updated_pending_list.status_code == 200, updated_pending_list.text
+        assert updated_pending_list.json()["data"][0]["expense_type"] == "OTHER"
+        assert updated_pending_list.json()["data"][0]["expense_approval_status"] == "PENDING"
+
+        pending_voucher = client.get(
+            f"/api/v1/admin/financial/transactions/{expense_id}/voucher.pdf",
+            headers=staff_headers,
+        )
+        assert pending_voucher.status_code == 200, pending_voucher.text
+        pending_voucher_text = "\n".join(
+            page.extract_text() or ""
+            for page in PdfReader(BytesIO(pending_voucher.content)).pages
+        )
+        normalized_pending_voucher = " ".join(pending_voucher_text.split())
+        assert "EXPENSE VOUCHER" in normalized_pending_voucher
+        assert "Other" in normalized_pending_voucher
+        assert "Pending" in normalized_pending_voucher
+        assert "Authorized signature" in normalized_pending_voucher
+
+        pending_expenses_statistics = client.get(
+            "/api/v1/admin/financial/statistics?period=monthly&start_date=2026-09-01&end_date=2026-09-30",
+            headers=headers,
+        )
+        assert pending_expenses_statistics.json()["data"]["total_expenses"] == "0"
+        for expense_type in ("VENDOR_PAYMENT", "HOTEL", "VEHICLE"):
+            missing_reference = client.post(
+                "/api/v1/admin/financial/transactions",
+                json={
+                    "transaction_type": "EXPENSE",
+                    "expense_type": expense_type,
+                    "amount": "50.00",
+                    "description": "Missing required expense reference",
+                },
+                headers=staff_headers,
+            )
+            assert missing_reference.status_code == 422
+
+        staff_approval = client.post(
+            f"/api/v1/admin/financial/transactions/{expense_id}/approve",
+            headers=staff_headers,
+        )
+        assert staff_approval.status_code == 403
+        admin_approval = client.post(
+            f"/api/v1/admin/financial/transactions/{expense_id}/approve",
+            headers=headers,
+        )
+        assert admin_approval.status_code == 200, admin_approval.text
+        staff_edit = client.put(
+            f"/api/v1/admin/financial/transactions/{expense_id}",
+            json={"amount": "150.00"},
+            headers=staff_headers,
+        )
+        assert staff_edit.status_code == 403
+        staff_delete = client.delete(
+            f"/api/v1/admin/financial/transactions/{expense_id}",
+            headers=staff_headers,
+        )
+        assert staff_delete.status_code == 403
+
+        approved_voucher = client.get(
+            f"/api/v1/admin/financial/transactions/{expense_id}/voucher.pdf",
+            headers=headers,
+        )
+        approved_voucher_text = "\n".join(
+            page.extract_text() or ""
+            for page in PdfReader(BytesIO(approved_voucher.content)).pages
+        )
+        normalized_approved_voucher = " ".join(approved_voucher_text.split())
+        assert "Finance Admin" in normalized_approved_voucher
+        assert "Finance Staff" in normalized_approved_voucher
+
+        admin_edit = client.put(
+            f"/api/v1/admin/financial/transactions/{expense_id}",
+            json={"amount": "150.00", "description": "Approved office expenditure"},
+            headers=headers,
+        )
+        assert admin_edit.status_code == 200, admin_edit.text
+        approved_expenses_statistics = client.get(
+            "/api/v1/admin/financial/statistics?period=monthly&start_date=2026-09-01&end_date=2026-09-30",
+            headers=headers,
+        )
+        assert approved_expenses_statistics.json()["data"]["total_expenses"] == "150.00"
 
         update_response = client.put(
             f"/api/v1/admin/financial/transactions/{data['id']}",
