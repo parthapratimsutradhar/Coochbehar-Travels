@@ -90,8 +90,10 @@ def test_quotation_pdf_omits_hotel_and_vehicle_details_but_keeps_totals():
     )
 
     pdf = build_quotation_pdf(quotation)
-    text = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf)).pages)
+    reader = PdfReader(BytesIO(pdf))
+    text = "\n".join(page.extract_text() or "" for page in reader.pages)
 
+    assert len(reader.pages[0].images) == 2
     assert "HOTEL ACCOMMODATION" not in text
     assert "TRANSPORTATION" not in text
     assert "Hidden Hotel Name" not in text
@@ -100,5 +102,11 @@ def test_quotation_pdf_omits_hotel_and_vehicle_details_but_keeps_totals():
     assert "Private Vehicle" not in text
     assert "Guide Service" in text
     assert "CUSTOMISED TOUR PROPOSAL" in text
+    assert "DOMESTIC TOURS" in text
+    assert "INTERNATIONAL TOURS" in text
+    assert "CUSTOMISED TOURS" in text
+    assert "99322 04885 / 77974 73127" in text
+    assert "coochbehartravels2014@gmail.com" in text
+    assert "info@gantabyaa.com" in text
     assert "Amit Guest" in text
     assert "INR 175.00" in text

@@ -17,7 +17,8 @@ TEXT_COLOR = colors.HexColor("#162B44")
 MUTED_COLOR = colors.HexColor("#62788D")
 BORDER_COLOR = colors.HexColor("#8DA5BD")
 
-LOGO_PATH = Path(__file__).resolve().parents[2] / "media" / "gantabyaa-logo.jpg"
+COOCHBEHAR_LOGO_PATH = Path(__file__).resolve().parents[2] / "media" / "coochbehar-travel-logo.png"
+GANTABYAA_LOGO_PATH = Path(__file__).resolve().parents[2] / "media" / "gantabyaa-logo.jpg"
 
 
 def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphStyle]:
@@ -35,8 +36,9 @@ def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphS
             f"{prefix}Brand",
             parent=sample["Heading2"],
             fontName="Helvetica-Bold",
-            fontSize=13,
-            leading=15,
+            fontSize=20,
+            leading=23,
+            alignment=TA_CENTER,
             textColor=BRAND_NAVY,
             spaceAfter=1,
         ),
@@ -46,6 +48,33 @@ def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphS
             fontSize=7.5,
             leading=9,
             textColor=MUTED_COLOR,
+            alignment=TA_CENTER,
+        ),
+        "categories": ParagraphStyle(
+            f"{prefix}Categories",
+            parent=body,
+            fontName="Helvetica-Bold",
+            fontSize=7.3,
+            leading=9,
+            alignment=TA_CENTER,
+            textColor=BRAND_NAVY,
+        ),
+        "contact": ParagraphStyle(
+            f"{prefix}Contact",
+            parent=body,
+            fontSize=6.5,
+            leading=8,
+            alignment=TA_CENTER,
+            textColor=BRAND_DEEP,
+        ),
+        "contact_label": ParagraphStyle(
+            f"{prefix}ContactLabel",
+            parent=body,
+            fontName="Helvetica-Bold",
+            fontSize=5.8,
+            leading=7,
+            alignment=TA_CENTER,
+            textColor=BRAND_ORANGE,
         ),
         "document_title": ParagraphStyle(
             f"{prefix}DocumentTitle",
@@ -118,30 +147,93 @@ def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphS
 
 
 def brand_header(title: str, styles: dict[str, ParagraphStyle]) -> Table:
-    logo = Image(str(LOGO_PATH), width=18 * mm, height=18 * mm, kind="proportional") if LOGO_PATH.is_file() else ""
-    brand = [
-        Paragraph("COOCHBEHAR TRAVELS", styles["brand"]),
-        Paragraph("FIT / DOMESTIC / INTERNATIONAL / CAR RENTAL", styles["tagline"]),
-        Paragraph("Your trusted travel partner since 1994", styles["tagline"]),
+    coochbehar_logo = Image(
+        str(COOCHBEHAR_LOGO_PATH),
+        width=31 * mm,
+        height=31 * mm,
+        kind="proportional",
+    )
+    gantabyaa_logo = Image(
+        str(GANTABYAA_LOGO_PATH),
+        width=31 * mm,
+        height=31 * mm,
+        kind="proportional",
+    )
+    brand = Table(
+        [
+            [Paragraph(
+                '<font color="#07377E">COOCHBEHAR</font> '
+                '<font color="#F47A14">TRAVEL</font>',
+                styles["brand"],
+            )],
+            [Paragraph("Your trusted travel partner since 1994.", styles["tagline"])],
+            [Paragraph(
+                "DOMESTIC TOURS  |  INTERNATIONAL TOURS  |  CUSTOMISED TOURS",
+                styles["categories"],
+            )],
+        ],
+        colWidths=[100 * mm],
+        style=TableStyle([
+            ("BACKGROUND", (0, 2), (-1, 2), BRAND_PALE),
+            ("BOX", (0, 2), (-1, 2), 0.6, colors.HexColor("#9BC8E8")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, 0), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
+            ("TOPPADDING", (0, 1), (-1, 1), 0),
+            ("BOTTOMPADDING", (0, 1), (-1, 1), 4),
+            ("TOPPADDING", (0, 2), (-1, 2), 4),
+            ("BOTTOMPADDING", (0, 2), (-1, 2), 4),
+        ]),
+    )
+    contact_cells = [
+        ("PHONE", "99322 04885 / 77974 73127"),
+        ("WEBSITE", "www.gantabyaa.com"),
+        ("EMAIL", "coochbehartravels2014@gmail.com"),
+        ("EMAIL", "info@gantabyaa.com"),
     ]
+    contact = Table(
+        [[
+            [
+                Paragraph(label, styles["contact_label"]),
+                Paragraph(value, styles["contact"]),
+            ]
+            for label, value in contact_cells
+        ]],
+        colWidths=[48 * mm, 34 * mm, 56 * mm, 36 * mm],
+        style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LINEBEFORE", (1, 0), (-1, -1), 0.6, BRAND_PALE),
+            ("LEFTPADDING", (0, 0), (-1, -1), 2),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]),
+    )
     return Table(
         [
-            [logo, brand],
-            [Paragraph(escape(title), styles["document_title"]), ""],
+            [coochbehar_logo, brand, gantabyaa_logo],
+            [contact, "", ""],
+            [Paragraph(escape(title), styles["document_title"]), "", ""],
         ],
-        colWidths=[30 * mm, 144 * mm],
+        colWidths=[37 * mm, 100 * mm, 37 * mm],
         style=TableStyle([
             ("SPAN", (0, 1), (-1, 1)),
-            ("BACKGROUND", (0, 1), (-1, 1), BRAND_NAVY),
+            ("SPAN", (0, 2), (-1, 2)),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.white),
+            ("BACKGROUND", (0, 2), (-1, 2), BRAND_NAVY),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ALIGN", (0, 1), (-1, 1), "CENTER"),
-            ("LINEBELOW", (0, 0), (-1, 0), 1.5, BRAND_ORANGE),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, 0), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
-            ("TOPPADDING", (0, 1), (-1, 1), 6),
-            ("BOTTOMPADDING", (0, 1), (-1, 1), 6),
+            ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+            ("ALIGN", (0, 1), (-1, -1), "CENTER"),
+            ("LINEBELOW", (0, 0), (-1, 0), 1.2, BRAND_ORANGE),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, 0), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
+            ("TOPPADDING", (0, 1), (-1, 1), 0),
+            ("BOTTOMPADDING", (0, 1), (-1, 1), 0),
+            ("TOPPADDING", (0, 2), (-1, 2), 5),
+            ("BOTTOMPADDING", (0, 2), (-1, 2), 5),
         ]),
         hAlign="LEFT",
     )
