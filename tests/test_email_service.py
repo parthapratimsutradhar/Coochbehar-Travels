@@ -3,6 +3,7 @@ import smtplib
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
 
 from app.core.config import settings
 from app.email.service import EmailService
@@ -60,8 +61,10 @@ def test_send_email_raises_when_recipient_is_refused(monkeypatch):
     monkeypatch.setattr(settings, "SMTP_USERNAME", "sender@example.com")
     monkeypatch.setattr(settings, "SMTP_PASSWORD", "mailbox-password")
 
-    with pytest.raises(smtplib.SMTPRecipientsRefused, match="customer@example.com"):
+    with pytest.raises(HTTPException) as exc_info:
         EmailService().send_email("customer@example.com", "Subject", "Body")
+    assert exc_info.value.status_code == 502
+    assert "SMTP" in exc_info.value.detail
 
 
 def test_send_email_supports_private_pdf_attachments(monkeypatch):
@@ -89,6 +92,30 @@ def test_send_email_supports_private_pdf_attachments(monkeypatch):
     )
     assert attachment.get_filename() == "quotation.pdf"
     assert attachment.get_payload(decode=True) == b"private pdf bytes"
+
+
+def test_send_email_reports_missing_smtp_configuration(monkeypatch):
+    monkeypatch.setattr(settings, "SMTP_USERNAME", None)
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", None)
+
+    with pytest.raises(HTTPException) as exc_info:
+        EmailService().send_email("customer@example.com", "Subject", "Body")
+
+    assert exc_info.value.status_code == 503
+
+
+def test_send_email_reports_smtp_timeout(monkeypatch):
+    smtp_constructor = MagicMock()
+    smtp_constructor.return_value.__enter__.side_effect = TimeoutError("SMTP timed out")
+    monkeypatch.setattr("app.email.service.smtplib.SMTP_SSL", smtp_constructor)
+    monkeypatch.setattr(settings, "SMTP_PORT", 465)
+    monkeypatch.setattr(settings, "SMTP_USERNAME", "sender@example.com")
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", "mailbox-password")
+
+    with pytest.raises(HTTPException) as exc_info:
+        EmailService().send_email("customer@example.com", "Subject", "Body")
+
+    assert exc_info.value.status_code == 502
 
 
 def test_otp_template_is_responsive_and_escapes_dynamic_content(monkeypatch):

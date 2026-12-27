@@ -193,7 +193,7 @@ async def send_booking_pdf(
     current_user: Account = Depends(get_current_admin_or_staff),
 ) -> ActionResponse:
     del current_user
-    await BookingService(db).email_booking(booking_id, payload.recipient_email)
+    await BookingService(db).email_booking(booking_id, str(payload.recipient_email))
     return ActionResponse(message="Booking PDF sent successfully")
 
 

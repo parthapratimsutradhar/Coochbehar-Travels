@@ -658,11 +658,15 @@ class QuotationService:
             }
             for day in quotation.itinerary or []
         ]
-        enquiry = self.db.get(Enquiry, quotation.enquiry_id) if quotation.enquiry_id else None
+        enquiry = (
+            self.db.get(Enquiry, quotation.enquiry_id)
+            if quotation.enquiry_id and hasattr(self.db, "get")
+            else None
+        )
         previous_enquiry_status = enquiry.status if enquiry else None
-        if booking_data["status"] == BookingStatus.CONFIRMED:
+        if booking_data.get("status", BookingStatus.CONFIRMED) == BookingStatus.CONFIRMED:
             quotation.status = QuotationStatus.ACCEPTED
-            quotation.accepted_at = quotation.accepted_at or datetime.now(timezone.utc)
+            quotation.accepted_at = getattr(quotation, "accepted_at", None) or datetime.now(timezone.utc)
         if enquiry is not None:
             enquiry.status = EnquiryStatus.CONVERTED
 
