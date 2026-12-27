@@ -14,6 +14,7 @@ from app.services.cdn_service import upload_content_to_cdn
 from app.services.pdf_theme import (
     BRAND_NAVY,
     BRAND_ORANGE,
+    BRAND_PALE,
     brand_header,
     document_styles,
     document_table_style,

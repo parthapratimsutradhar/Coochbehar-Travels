@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import uuid
@@ -579,19 +580,22 @@ class BookingService:
             booking.departure_date,
             booking.return_date,
         )
-        EmailService().send_email(
-            recipient_email,
-            f"Booking details {booking.booking_code} | Gantabyaa",
-            body,
-            attachments=[
-                (
-                    f"{booking.booking_code}.pdf",
-                    build_booking_pdf(booking),
-                    "application/pdf",
-                )
-            ],
-            html_body=html_body,
-        )
+        def send() -> dict:
+            return EmailService().send_email(
+                str(recipient_email),
+                f"Booking details {booking.booking_code} | Gantabyaa",
+                body,
+                attachments=[
+                    (
+                        f"{booking.booking_code}.pdf",
+                        build_booking_pdf(booking),
+                        "application/pdf",
+                    )
+                ],
+                html_body=html_body,
+            )
+
+        await asyncio.to_thread(send)
 
     def add_traveller(
         self,

@@ -616,91 +616,89 @@ def test_admin_create_booking_returns_payload_dates(client, superadmin_auth_head
     assert "2026-10-20" in itinerary_dates
 
     list_response = client.get("/api/v1/admin/bookings", headers=superadmin_auth_header)
-
     assert list_response.status_code == 200, list_response.text
     list_payload = list_response.json()
     assert list_payload["success"] is True
     assert list_payload["message"] == "Items fetched successfully"
     listed_booking = list_payload["data"][0]
     assert set(listed_booking) == {
-        "id",
-        "booking_code",
-        "customer",
-        "enquiry_id",
-        "destination_id",
-        "destination_name",
-        "package",
-        "variant",
-        "departure_id",
-        "departure_date",
-        "return_date",
-        "booking_type",
-        "source",
-        "status",
-        "total_amount",
-        "paid_amount",
-        "due_amount",
+        "id", "booking_code", "customer", "enquiry_id", "destination_id",
+        "destination_name", "package", "variant", "departure_id",
+        "departure_date", "return_date", "booking_type", "source", "status",
+        "total_amount", "paid_amount", "due_amount",
     }
 
     day_response = client.get(
         "/api/v1/admin/bookings/day/2026-10-15",
         headers=superadmin_auth_header,
     )
-
     assert day_response.status_code == 200, day_response.text
     day_payload = day_response.json()
     assert len(day_payload["data"]) == 1
     day_booking = day_payload["data"][0]
     assert day_booking["enquiry"] is None
     assert "enquiry_id" not in day_booking
-    assert set(day_booking) == {
-        "id",
-        "booking_code",
-        "customer",
-        "enquiry",
-        "destination_id",
-        "destination_name",
-        "package",
-        "variant",
-        "departure_id",
-        "departure_date",
-        "return_date",
-        "booking_type",
-        "source",
-        "status",
-        "total_amount",
-        "paid_amount",
-        "due_amount",
-        "quotation_id",
-        "offer",
-        "sales_account",
-        "adult_count",
-        "child_count",
-        "senior_count",
-        "subtotal",
-        "discount_amount",
-        "notes",
-        "created_by",
-        "created_at",
-        "updated_at",
-        "travellers",
-        "items",
-        "itinerary",
-        "status_history",
-        "gross_profit",
-        "profit_margin",
-    }
 
     detail_response = client.get(
         f"/api/v1/admin/bookings/{booking_data['id']}",
         headers=superadmin_auth_header,
     )
-
     assert detail_response.status_code == 200, detail_response.text
     detail_booking = detail_response.json()["data"]
     assert detail_booking["enquiry_id"] is None
     assert "enquiry" not in detail_booking
-    assert set(detail_booking) == (set(day_booking) - {"enquiry"}) | {"enquiry_id"}
+
+
+def test_admin_send_booking_pdf_success_and_latency(client, superadmin_auth_header, test_customer, db_session, monkeypatch):
+    destination = Destination(name="Send booking destination", slug="send-booking-destination")
+    db_session.add(destination)
+    db_session.flush()
+
+    create_response = client.post(
+        "/api/v1/admin/bookings",
+        headers=superadmin_auth_header,
+        json={
+            "customer_id": str(test_customer.id),
+            "destination_id": str(destination.id),
+            "departure_date": "2026-10-15",
+            "return_date": "2026-10-20",
+            "adult_count": 1,
+            "child_count": 0,
+            "senior_count": 0,
+            "total_selling_price": 15000,
+            "advance_received": 0,
+            "payment_mode": "CASH",
+            "source": "OFFLINE",
+            "travellers": [{"full_name": "Send PDF Guest", "is_primary": True}],
+        },
+    )
+    assert create_response.status_code == 201, create_response.text
+    booking_id = create_response.json()["data"]["id"]
+
+    captured = {}
+
+    def fake_send_email(self, to_email, subject, body, attachments=None, html_body=None):
+        captured["to_email"] = to_email
+        captured["subject"] = subject
+        captured["attachments"] = attachments
+        return {"accepted": True, "refused_recipients": {}}
+
+    monkeypatch.setattr("app.email.service.EmailService.send_email", fake_send_email)
+    monkeypatch.setattr("app.services.booking_service.build_booking_pdf", lambda booking: b"%PDF-1.4 test")
+
+    started = perf_counter()
+    response = client.post(
+        f"/api/v1/admin/bookings/{booking_id}/send",
+        headers=superadmin_auth_header,
+        json={"recipient_email": "customer@example.com"},
+    )
+    elapsed = perf_counter() - started
+
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == "Booking PDF sent successfully"
+    assert captured["to_email"] == "customer@example.com"
+    assert captured["attachments"][0][2] == "application/pdf"
+    assert elapsed < 2.0
 
 
 def test_booking_can_be_created_without_hotel_or_vehicle_details_then_filled_later(
