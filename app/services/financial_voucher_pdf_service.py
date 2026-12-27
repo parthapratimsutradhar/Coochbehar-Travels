@@ -4,12 +4,20 @@ from io import BytesIO
 from typing import Any
 from xml.sax.saxutils import escape
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from app.services.pdf_theme import (
+    BRAND_NAVY,
+    BRAND_ORANGE,
+    BRAND_PALE,
+    brand_header,
+    document_styles,
+    document_table_style,
+    draw_page_footer,
+)
 
 
 def _text(value: Any) -> str:
@@ -37,37 +45,16 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
     document = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        rightMargin=18 * mm,
-        leftMargin=18 * mm,
-        topMargin=16 * mm,
+        rightMargin=17 * mm,
+        leftMargin=17 * mm,
+        topMargin=12 * mm,
         bottomMargin=16 * mm,
         title=f"Financial Voucher {transaction.transaction_code}",
         author="Coochbehar Travels",
     )
-    styles = getSampleStyleSheet()
-    title = ParagraphStyle(
-        "FinancialVoucherTitle",
-        parent=styles["Title"],
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#16324F"),
-        fontSize=16,
-        leading=20,
-    )
-    heading = ParagraphStyle(
-        "FinancialVoucherHeading",
-        parent=styles["Heading3"],
-        textColor=colors.HexColor("#16324F"),
-        fontSize=10,
-        leading=12,
-    )
-    body = ParagraphStyle("FinancialVoucherBody", parent=styles["BodyText"], fontSize=9, leading=12)
-    right = ParagraphStyle(
-        "FinancialVoucherAmount",
-        parent=body,
-        alignment=TA_RIGHT,
-        fontSize=11,
-        textColor=colors.HexColor("#16324F"),
-    )
+    styles = document_styles("FinancialVoucher", body_size=9)
+    heading = styles["label"]
+    body = styles["body"]
 
     is_expense = _text(transaction.transaction_type).upper() == "EXPENSE"
     title_text = "EXPENSE VOUCHER" if is_expense else "INCOME VOUCHER"
@@ -101,19 +88,10 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
         ])
 
     table_rows = [[_paragraph(label, heading), _paragraph(value, body)] for label, value in details]
-    detail_table = Table(
-        table_rows,
-        colWidths=[55 * mm, 115 * mm],
-        style=TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#AAB7C4")),
-            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF1F7")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("PADDING", (0, 0), (-1, -1), 7),
-        ]),
-    )
+    detail_table = Table(table_rows, colWidths=[55 * mm, 115 * mm], style=document_table_style())
     amount = f"{_text(getattr(transaction, 'currency', None) or 'INR')} {_money(getattr(transaction, 'amount', 0))}"
     signature_rows = [
-        [_paragraph("Prepared by", body), _paragraph("Checked and approved by", body), _paragraph("Authorized signature", body)],
+        [_paragraph("Prepared by", styles["table_header"]), _paragraph("Checked and approved by", styles["table_header"]), _paragraph("Authorized signature", styles["table_header"])],
         [_paragraph(getattr(getattr(transaction, "created_by_account", None), "name", None), body),
          _paragraph(approval_name if is_expense else "", body),
          Paragraph("<br/><br/>________________________", body)],
@@ -122,42 +100,46 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
         signature_rows,
         colWidths=[56 * mm, 56 * mm, 58 * mm],
         style=TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#AAB7C4")),
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF1F7")),
+            ("GRID", (0, 0), (-1, -1), 0.35, BRAND_PALE),
+            ("BACKGROUND", (0, 0), (-1, 0), BRAND_PALE),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.8, BRAND_NAVY),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("PADDING", (0, 0), (-1, -1), 7),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
             ("ALIGN", (0, 1), (-1, -1), "CENTER"),
         ]),
     )
     story = [
-        Paragraph("COOCHBEHAR TRAVELS", title),
-        Paragraph(title_text, title),
+        brand_header(title_text, styles),
         Spacer(1, 6 * mm),
         detail_table,
         Spacer(1, 5 * mm),
+        Paragraph("TRANSACTION NOTES", styles["section"]),
         Table(
             [[_paragraph("Description", heading), _paragraph(getattr(transaction, "description", None), body)],
              [_paragraph("Reference", heading), _paragraph(getattr(transaction, "reference", None), body)]],
             colWidths=[55 * mm, 115 * mm],
-            style=TableStyle([
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#AAB7C4")),
-                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF1F7")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("PADDING", (0, 0), (-1, -1), 7),
-            ]),
+            style=document_table_style(),
         ),
         Spacer(1, 5 * mm),
+        Paragraph("VOUCHER AMOUNT", styles["section"]),
         Table(
-            [[_paragraph("Amount", heading), Paragraph(amount, right)]],
+            [[_paragraph("Amount", heading), Paragraph(amount, styles["amount"])]],
             colWidths=[55 * mm, 115 * mm],
             style=TableStyle([
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#16324F")),
+                ("BOX", (0, 0), (-1, -1), 0.8, BRAND_NAVY),
+                ("LINEBEFORE", (0, 0), (0, 0), 2, BRAND_ORANGE),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("PADDING", (0, 0), (-1, -1), 8),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
             ]),
         ),
         Spacer(1, 24 * mm),
         signature_table,
     ]
-    document.build(story)
+    document.build(story, onFirstPage=draw_page_footer, onLaterPages=draw_page_footer)
     return buffer.getvalue()

@@ -1,21 +1,24 @@
 from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.models.booking import Booking
 from app.services.cdn_service import upload_content_to_cdn
-
-LOGO_PATH = Path(__file__).resolve().parents[2] / "media" / "gantabyaa-logo.jpg"
+from app.services.pdf_theme import (
+    BRAND_NAVY,
+    BRAND_ORANGE,
+    brand_header,
+    document_styles,
+    document_table_style,
+    draw_page_footer,
+)
 
 
 def _text(value: Any) -> str:
@@ -88,58 +91,28 @@ def _amount_in_words(value: Any) -> str:
 
 
 def _styles():
-    styles = getSampleStyleSheet()
-    title = ParagraphStyle(
-        "VoucherTitle",
-        parent=styles["Title"],
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#16324F"),
-        fontSize=15,
-        leading=18,
+    styles = document_styles("Booking", body_size=8.5)
+    return (
+        styles,
+        styles["title"],
+        styles["section"],
+        styles["body"],
+        styles["small"],
+        styles["right"],
     )
-    section = ParagraphStyle(
-        "VoucherSection",
-        parent=styles["Heading3"],
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#16324F"),
-        spaceBefore=8,
-        spaceAfter=4,
-        fontSize=9,
-        leading=11,
-    )
-    body = ParagraphStyle("VoucherBody", parent=styles["BodyText"], fontSize=8, leading=10)
-    small = ParagraphStyle("VoucherSmall", parent=body, fontSize=7.5, leading=9)
-    right = ParagraphStyle("VoucherRight", parent=body, alignment=TA_RIGHT)
-    return styles, title, section, body, small, right
 
 
 def _table(rows: list[list[Any]], widths: list[float], repeat_rows: int = 0) -> Table:
-    return Table(rows, colWidths=widths, repeatRows=repeat_rows, style=TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#AAB7C4")),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF1F7")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ]))
-
-
-def _voucher_header(title: str, title_style: ParagraphStyle, body_style: ParagraphStyle) -> Table:
-    logo = Image(str(LOGO_PATH), width=22 * mm, height=22 * mm, kind="proportional") if LOGO_PATH.is_file() else ""
-    heading = [
-        Paragraph("COOCHBEHAR TRAVELS", title_style),
-        Paragraph("FIT / DOMESTIC / INTERNATIONAL / CAR RENTAL", body_style),
-        Paragraph("Travel packages specialist", body_style),
-    ]
     return Table(
-        [[logo, heading], [Paragraph(title, title_style), ""]],
-        colWidths=[30 * mm, 144 * mm],
-        style=TableStyle([
-            ("SPAN", (0, 1), (-1, 1)),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 1), (-1, 1), 0.8, colors.HexColor("#16324F")),
-            ("BOTTOMPADDING", (0, 1), (-1, 1), 7),
-        ]),
+        rows,
+        colWidths=widths,
+        repeatRows=repeat_rows,
+        style=document_table_style(repeat_rows=repeat_rows),
     )
+
+
+def _voucher_header(title: str, _title_style: ParagraphStyle, _body_style: ParagraphStyle) -> Table:
+    return brand_header(title, document_styles("Voucher"))
 
 
 def _voucher_label_rows(
@@ -397,8 +370,8 @@ def _signature_table(style: ParagraphStyle) -> Table:
         [[_paragraph("SIGNATURE OF CUSTOMER", style), _paragraph("SIGNATURE OF AUTHORITY", style)]],
         colWidths=[87 * mm, 87 * mm],
         style=TableStyle([
-            ("LINEABOVE", (0, 0), (0, 0), 0.6, colors.HexColor("#16324F")),
-            ("LINEABOVE", (1, 0), (1, 0), 0.6, colors.HexColor("#16324F")),
+            ("LINEABOVE", (0, 0), (0, 0), 0.8, BRAND_ORANGE),
+            ("LINEABOVE", (1, 0), (1, 0), 0.8, BRAND_ORANGE),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
         ]),
@@ -426,7 +399,7 @@ def build_booking_voucher_pdf(booking: Booking, voucher_type: str) -> bytes:
         raise ValueError(f"Unsupported booking voucher type: {voucher_type}")
     if not story:
         raise ValueError(f"No {voucher_type} voucher details found for this booking.")
-    document.build(story)
+    document.build(story, onFirstPage=draw_page_footer, onLaterPages=draw_page_footer)
     return buffer.getvalue()
 
 
@@ -438,97 +411,110 @@ def build_booking_pdf(booking: Booking) -> bytes:
         rightMargin=16 * mm,
         leftMargin=16 * mm,
         topMargin=14 * mm,
-        bottomMargin=14 * mm,
+        bottomMargin=16 * mm,
         title=f"Booking {booking.booking_code}",
         author="Coochbehar Travels",
     )
-    styles = getSampleStyleSheet()
-    title = ParagraphStyle("BookingTitle", parent=styles["Title"], alignment=TA_CENTER, textColor=colors.HexColor("#16324F"))
-    section = ParagraphStyle("Section", parent=styles["Heading2"], textColor=colors.HexColor("#16324F"), spaceBefore=10, spaceAfter=5)
-    body = ParagraphStyle("Body", parent=styles["BodyText"], leading=14)
-    small = ParagraphStyle("Small", parent=body, fontSize=8.5, leading=11)
-    amount = ParagraphStyle("Amount", parent=body, alignment=TA_RIGHT)
+    styles = document_styles("Booking", body_size=8.5)
+    section = styles["section"]
+    body = styles["body"]
+    small = styles["small"]
+    customer = getattr(booking, "customer", None)
+    package = getattr(booking, "package", None)
+    travel_dates = " - ".join(
+        value for value in (
+            _date(getattr(booking, "departure_date", None)),
+            _date(getattr(booking, "return_date", None)),
+        )
+        if value
+    )
 
     story = [
-        Paragraph("COOCHBEHAR TRAVELS", title),
-        Paragraph("BOOKING CONFIRMATION", styles["Heading3"]),
-        Spacer(1, 5 * mm),
-        Table([
-            [Paragraph("Booking", body), Paragraph(_text(booking.booking_code), body)],
-            [Paragraph("Customer", body), Paragraph(_text(booking.customer.name if booking.customer else ""), body)],
-            [Paragraph("Package", body), Paragraph(_text(booking.package.title if booking.package else booking.booking_type), body)],
-            [Paragraph("Status", body), Paragraph(_text(booking.status), body)],
-        ], colWidths=[38 * mm, 136 * mm], style=TableStyle([
-            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF1F7")),
-            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-            ("PADDING", (0, 0), (-1, -1), 6),
-        ])),
+        brand_header("FINAL TOUR ITINERARY - CONFIRMED BOOKING", styles),
+        Spacer(1, 4 * mm),
+        Paragraph(escape(_text(getattr(package, "title", None) or booking.booking_type)), styles["title"]),
+        _table(_voucher_label_rows([
+            ("Booking reference", booking.booking_code),
+            ("Prepared for", getattr(customer, "name", "") or _guest_name(booking)),
+            ("Travel dates", travel_dates or "To be confirmed"),
+            ("Itinerary days", f"{len(getattr(booking, 'trip_itinerary', []) or [])} planned day(s)"),
+            ("Travellers", f"{_party_count(booking)} person(s)"),
+            ("Booking status", _text(booking.status)),
+        ], styles["label"], body), [42 * mm, 132 * mm]),
         Paragraph("TRAVELLERS", section),
     ]
 
-    traveller_rows = [[Paragraph("Name", small), Paragraph("Mobile", small), Paragraph("Email", small)]]
+    traveller_rows = [[
+        Paragraph("Name", styles["table_header"]),
+        Paragraph("Mobile", styles["table_header"]),
+        Paragraph("Email", styles["table_header"]),
+    ]]
     for traveller in booking.travellers:
         traveller_rows.append([
-            Paragraph(_text(traveller.full_name), small),
-            Paragraph(_text(traveller.mobile), small),
-            Paragraph(_text(traveller.email), small),
+            _paragraph(traveller.full_name, small),
+            _paragraph(traveller.mobile, small),
+            _paragraph(traveller.email, small),
         ])
     if len(traveller_rows) == 1:
-        traveller_rows.append([Paragraph("No traveller details supplied", small), "", ""])
-    story.append(Table(traveller_rows, colWidths=[62 * mm, 44 * mm, 62 * mm], repeatRows=1, style=TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ])))
+        traveller_rows.append([_paragraph("No traveller details supplied", small), "", ""])
+    story.append(_table(traveller_rows, [62 * mm, 44 * mm, 62 * mm], repeat_rows=1))
 
     story.append(Paragraph("ITINERARY", section))
-    itinerary_rows = [[Paragraph("Day", small), Paragraph("Date", small), Paragraph("Plan", small), Paragraph("Overnight", small)]]
+    itinerary_rows = [[
+        Paragraph("Day", styles["table_header"]),
+        Paragraph("Date", styles["table_header"]),
+        Paragraph("Plan", styles["table_header"]),
+        Paragraph("Overnight", styles["table_header"]),
+    ]]
     for day in booking.trip_itinerary:
         itinerary_rows.append([
-            Paragraph(_text(day.day_number), small),
-            Paragraph(_text(day.date)[:10], small),
-            Paragraph(f"<b>{_text(day.title)}</b><br/>{_text(day.description)}", small),
-            Paragraph(_text(day.overnight_location), small),
+            _paragraph(day.day_number, small),
+            _paragraph(_date(day.date), small),
+            Paragraph(
+                f"<b>{escape(_text(day.title))}</b><br/>{escape(_text(day.description)).replace(chr(10), '<br/>')}",
+                small,
+            ),
+            _paragraph(day.overnight_location, small),
         ])
     if len(itinerary_rows) == 1:
-        itinerary_rows.append([Paragraph("No itinerary supplied", small), "", "", ""])
-    story.append(Table(itinerary_rows, colWidths=[12 * mm, 28 * mm, 92 * mm, 42 * mm], repeatRows=1, style=TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ])))
+        itinerary_rows.append([_paragraph("No itinerary supplied", small), "", "", ""])
+    story.append(_table(itinerary_rows, [12 * mm, 28 * mm, 92 * mm, 42 * mm], repeat_rows=1))
 
     story.append(Paragraph("BOOKING COSTS", section))
-    cost_rows = [[Paragraph("Particulars", small), Paragraph("Quantity", small), Paragraph("Unit price", small), Paragraph("Total", small)]]
+    cost_rows = [[
+        Paragraph("Particulars", styles["table_header"]),
+        Paragraph("Quantity", styles["table_header"]),
+        Paragraph("Unit price (INR)", styles["table_header"]),
+        Paragraph("Total (INR)", styles["table_header"]),
+    ]]
     for item in booking.trip_items:
         cost_rows.append([
-            Paragraph(f"<b>{_text(item.name)}</b><br/>{_text(item.description)}", small),
-            Paragraph(_text(item.quantity), small),
-            Paragraph(_text(item.unit_price), amount),
-            Paragraph(_text(item.total_price), amount),
+            Paragraph(
+                f"<b>{escape(_text(item.name))}</b><br/>{escape(_text(item.description))}",
+                small,
+            ),
+            _paragraph(item.quantity, small),
+            _paragraph(_money(item.unit_price), styles["right"]),
+            _paragraph(_money(item.total_price), styles["right"]),
         ])
     cost_rows.extend([
-        [Paragraph("Subtotal", body), "", "", Paragraph(_text(booking.subtotal), amount)],
-        [Paragraph("Discount", body), "", "", Paragraph(_text(booking.discount_amount), amount)],
-        [Paragraph("TOTAL", body), "", "", Paragraph(f"<b>{_text(booking.total_amount)}</b>", amount)],
+        [_paragraph("Subtotal", styles["label"]), "", "", _paragraph(_money(booking.subtotal), styles["right"])],
+        [_paragraph("Discount", styles["label"]), "", "", _paragraph(_money(booking.discount_amount), styles["right"])],
+        [_paragraph("TOTAL", styles["label"]), "", "", _paragraph(_money(booking.total_amount), styles["amount"])],
     ])
-    story.append(Table(cost_rows, colWidths=[92 * mm, 20 * mm, 30 * mm, 32 * mm], repeatRows=1, style=TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-        ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#EAF1F7")),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ])))
+    cost_table = _table(cost_rows, [82 * mm, 20 * mm, 34 * mm, 38 * mm], repeat_rows=1)
+    cost_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, -1), (-1, -1), BRAND_PALE),
+        ("LINEABOVE", (0, -3), (-1, -3), 0.8, BRAND_NAVY),
+    ]))
+    story.append(cost_table)
     for voucher_elements in (
         _hotel_voucher_elements(booking, section, body, small),
         _vehicle_voucher_elements(booking, section, body, small),
     ):
         if voucher_elements:
             story.extend([PageBreak(), *voucher_elements])
-    document.build(story)
+    document.build(story, onFirstPage=draw_page_footer, onLaterPages=draw_page_footer)
     return buffer.getvalue()
 
 
@@ -638,7 +624,7 @@ def build_booking_invoice_pdf(booking: Booking, payments: list[Any]) -> bytes:
         payment_rows.append([_paragraph("No payments recorded", small), "", "", "", "", ""])
     story.append(_table(payment_rows, [27 * mm, 29 * mm, 25 * mm, 25 * mm, 35 * mm, 33 * mm], repeat_rows=1))
 
-    document.build(story)
+    document.build(story, onFirstPage=draw_page_footer, onLaterPages=draw_page_footer)
     return buffer.getvalue()
 
 
@@ -654,7 +640,7 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
         title=f"Payment Receipt {booking.booking_code}",
         author="Coochbehar Travels",
     )
-    _, title, section, body, small, _ = _styles()
+    styles, _, section, body, small, _ = _styles()
     customer = getattr(booking, "customer", None)
     package = getattr(booking, "package", None)
     transaction_reference = (
@@ -667,46 +653,77 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
     total_amount = _money(getattr(booking, "total_amount", 0))
     paid_amount = _money(getattr(booking, "paid_amount", 0))
     due_amount = _money(getattr(booking, "due_amount", 0))
+    signature_table = Table(
+        [
+            [
+                _paragraph("GUEST SIGNATURE WITH DATE", small),
+                _paragraph("RECEIVED BY / AUTHORISED SIGNATORY", small),
+            ],
+            ["____________________________", "____________________________"],
+        ],
+        colWidths=[87 * mm, 87 * mm],
+        style=TableStyle([
+            ("LINEABOVE", (0, 0), (-1, 0), 0.8, BRAND_ORANGE),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]),
+    )
 
     story = [
-        _voucher_header("PAYMENT RECEIPT", title, body),
+        brand_header("BOOKING PAYMENT RECEIPT", styles),
         Spacer(1, 4 * mm),
+        Paragraph(
+            "Acknowledgement of payment towards your travel booking.",
+            body,
+        ),
         _table(
             _voucher_label_rows([
                 ("Receipt number", getattr(payment, "transaction_code", None) or getattr(payment, "id", "")),
                 ("Receipt date", _date(datetime.now().date())),
                 ("Booking reference", booking.booking_code),
-                ("Customer", getattr(customer, "name", "")),
+                ("Received from", getattr(customer, "name", "") or _guest_name(booking)),
                 ("Email", getattr(customer, "email", "")),
-                ("Mobile", getattr(customer, "mobile", "")),
+                ("Contact number", getattr(customer, "mobile", "") or _guest_contact(booking)),
                 ("Package", getattr(package, "title", "") or _text(getattr(booking, "booking_type", ""))),
+                ("Departure date", _date(getattr(booking, "departure_date", None))),
+                ("No. of persons", f"{_party_count(booking)} PAX"),
             ], small, body),
             [52 * mm, 122 * mm],
         ),
         Paragraph("PAYMENT DETAILS", section),
         _table(
             _voucher_label_rows([
-                ("Amount received", f"{currency} {amount}"),
+                ("Amount received (figures)", f"{currency} {amount}"),
+                ("Amount received (words)", _amount_in_words(getattr(payment, "amount", None))),
                 ("Payment date", _date(getattr(payment, "transaction_date", None))),
-                ("Payment method", _text(getattr(payment, "payment_method", ""))),
+                ("Payment mode", _text(getattr(payment, "payment_method", ""))),
                 ("Payment status", _text(getattr(payment, "status", ""))),
-                ("Transaction reference", transaction_reference),
+                ("Transaction / cheque number", transaction_reference),
                 ("Notes", getattr(payment, "description", None)),
             ], small, body),
             [52 * mm, 122 * mm],
         ),
         Spacer(1, 4 * mm),
-        Paragraph("BOOKING BALANCE", section),
+        Paragraph("BOOKING PAYMENT SUMMARY", section),
         _table(
             _voucher_label_rows([
-                ("Booking total", f"INR {total_amount}"),
-                ("Paid to date", f"INR {paid_amount}"),
-                ("Balance due", f"INR {due_amount}"),
+                ("Total package amount", f"INR {total_amount}"),
+                ("Total received to date", f"INR {paid_amount}"),
+                ("Balance payable", f"INR {due_amount}"),
             ], small, body),
             [52 * mm, 122 * mm],
         ),
+        Spacer(1, 4 * mm),
+        Paragraph(
+            "Thank you for choosing Coochbehar Travels. Please retain this receipt for your records.",
+            small,
+        ),
+        Spacer(1, 10 * mm),
+        signature_table,
     ]
-    document.build(story)
+    document.build(story, onFirstPage=draw_page_footer, onLaterPages=draw_page_footer)
     return buffer.getvalue()
 
 

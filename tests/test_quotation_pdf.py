@@ -82,6 +82,7 @@ def test_quotation_pdf_omits_hotel_and_vehicle_details_but_keeps_totals():
         discount_amount=Decimal("0"),
         tax_amount=Decimal("0"),
         total_amount=Decimal("175"),
+        customer=SimpleNamespace(name="Amit Guest"),
         inclusion=None,
         exclusion=None,
         important_notes=None,
@@ -98,4 +99,6 @@ def test_quotation_pdf_omits_hotel_and_vehicle_details_but_keeps_totals():
     assert "Hotel Room Package" not in text
     assert "Private Vehicle" not in text
     assert "Guide Service" in text
-    assert "175" in text
+    assert "CUSTOMISED TOUR PROPOSAL" in text
+    assert "Amit Guest" in text
+    assert "INR 175.00" in text

@@ -1,10 +1,10 @@
+from datetime import date, datetime
+from decimal import Decimal
 from io import BytesIO
 from typing import Any
+from xml.sax.saxutils import escape
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     Paragraph,
@@ -16,10 +16,32 @@ from reportlab.platypus import (
 
 from app.models.quotation import Quotation
 from app.services.cdn_service import upload_content_to_cdn
+from app.services.pdf_theme import (
+    BRAND_NAVY,
+    BRAND_PALE,
+    brand_header,
+    document_styles,
+    document_table_style,
+    draw_page_footer,
+)
 
 
 def _text(value: Any) -> str:
-    return str(value) if value is not None else ""
+    return str(getattr(value, "value", value)) if value is not None else ""
+
+
+def _paragraph(value: Any, style) -> Paragraph:
+    return Paragraph(escape(_text(value)).replace("\n", "<br/>"), style)
+
+
+def _date(value: Any) -> str:
+    if isinstance(value, (datetime, date)):
+        return value.strftime("%d %b %Y")
+    return _text(value)[:10]
+
+
+def _money(value: Any) -> str:
+    return f"INR {Decimal(str(value or 0)):,.2f}"
 
 
 def build_quotation_pdf(quotation: Quotation) -> bytes:
@@ -29,90 +51,110 @@ def build_quotation_pdf(quotation: Quotation) -> bytes:
         pagesize=A4,
         rightMargin=16 * mm,
         leftMargin=16 * mm,
-        topMargin=14 * mm,
-        bottomMargin=14 * mm,
+        topMargin=12 * mm,
+        bottomMargin=16 * mm,
         title=f"Quotation {quotation.quotation_code}",
         author="Coochbehar Travels",
     )
-    styles = getSampleStyleSheet()
-    title = ParagraphStyle("QuotationTitle", parent=styles["Title"], alignment=TA_CENTER, textColor=colors.HexColor("#16324F"))
-    section = ParagraphStyle("Section", parent=styles["Heading2"], textColor=colors.HexColor("#16324F"), spaceBefore=10, spaceAfter=5)
-    body = ParagraphStyle("Body", parent=styles["BodyText"], leading=14)
-    small = ParagraphStyle("Small", parent=body, fontSize=8.5, leading=11)
-    amount = ParagraphStyle("Amount", parent=body, alignment=TA_RIGHT)
+    styles = document_styles("Quotation", body_size=8.5)
+    customer = getattr(getattr(quotation, "customer", None), "name", None)
+    travel_dates = " to ".join(
+        value for value in (_date(quotation.travel_date), _date(quotation.return_date)) if value
+    )
 
     story = [
-        Paragraph("COOCHBEHAR TRAVELS", title),
-        Paragraph("Tour & Sightseeing Package", styles["Heading3"]),
-        Spacer(1, 5 * mm),
+        brand_header("CUSTOMISED TOUR PROPOSAL & ITINERARY", styles),
+        Spacer(1, 4 * mm),
+        _paragraph(quotation.tour_name, styles["title"]),
+    ]
+    if customer:
+        story.append(Paragraph(f"Prepared exclusively for {escape(_text(customer))}", styles["body"]))
+    story.extend([
+        Spacer(1, 2 * mm),
         Table(
             [
-                [Paragraph("Quotation", body), Paragraph(_text(quotation.quotation_code), body)],
-                [Paragraph("Tour", body), Paragraph(_text(quotation.tour_name), body)],
-                [Paragraph("Travel dates", body), Paragraph(f"{_text(quotation.travel_date)} to {_text(quotation.return_date)}", body)],
-                [Paragraph("Status", body), Paragraph(_text(quotation.status), body)],
+                [_paragraph("Proposal reference", styles["label"]), _paragraph(quotation.quotation_code, styles["body"])],
+                [_paragraph("Travel dates", styles["label"]), _paragraph(travel_dates or "To be confirmed", styles["body"])],
+                [_paragraph("Status", styles["label"]), _paragraph(quotation.status, styles["body"])],
+                [_paragraph("Valid until", styles["label"]), _paragraph(_date(getattr(quotation, "valid_until", None)) or "—", styles["body"])],
             ],
-            colWidths=[38 * mm, 136 * mm],
-            style=TableStyle([
-                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF1F7")),
-                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("PADDING", (0, 0), (-1, -1), 6),
-            ]),
+            colWidths=[42 * mm, 132 * mm],
+            style=document_table_style(label_columns=(0,)),
         ),
-    ]
+    ])
 
-    story.append(Paragraph("ITINERARY", section))
+    story.append(Paragraph("DETAILED TOUR ITINERARY", styles["section"]))
 
-    itinerary_rows = [[Paragraph("Day", small), Paragraph("Date", small), Paragraph("Plan", small), Paragraph("Overnight", small)]]
+    itinerary_rows = [[
+        _paragraph("Day", styles["table_header"]),
+        _paragraph("Date", styles["table_header"]),
+        _paragraph("Plan", styles["table_header"]),
+        _paragraph("Overnight", styles["table_header"]),
+    ]]
     for day in quotation.itinerary:
         itinerary_rows.append([
-            Paragraph(_text(day.day_number), small),
-            Paragraph(_text(day.date)[:10], small),
-            Paragraph(f"<b>{_text(day.title)}</b><br/>{_text(day.description)}", small),
-            Paragraph(_text(day.overnight_location), small),
+            _paragraph(day.day_number, styles["small"]),
+            _paragraph(_date(day.date), styles["small"]),
+            Paragraph(
+                f"<b>{escape(_text(day.title))}</b><br/>{escape(_text(day.description)).replace(chr(10), '<br/>')}",
+                styles["small"],
+            ),
+            _paragraph(day.overnight_location, styles["small"]),
         ])
     if len(itinerary_rows) == 1:
-        itinerary_rows.append([Paragraph("No itinerary supplied", small), "", "", ""])
-    story.append(Table(itinerary_rows, colWidths=[12 * mm, 28 * mm, 92 * mm, 42 * mm], repeatRows=1, style=TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ])))
+        itinerary_rows.append([_paragraph("No itinerary supplied", styles["small"]), "", "", ""])
+    story.append(Table(
+        itinerary_rows,
+        colWidths=[12 * mm, 28 * mm, 92 * mm, 42 * mm],
+        repeatRows=1,
+        style=document_table_style(repeat_rows=1, label_columns=()),
+    ))
 
-    story.append(Paragraph("PACKAGE COST", section))
-    cost_rows = [[Paragraph("Particulars", small), Paragraph("Quantity", small), Paragraph("Unit price", small), Paragraph("Total", small)]]
+    story.append(Paragraph("PACKAGE COST", styles["section"]))
+    cost_rows = [[
+        _paragraph("Particulars", styles["table_header"]),
+        _paragraph("Quantity", styles["table_header"]),
+        _paragraph("Unit price", styles["table_header"]),
+        _paragraph("Total", styles["table_header"]),
+    ]]
     for item in quotation.items:
         if item.hotel or item.vehicle:
             continue
         cost_rows.append([
-            Paragraph(f"<b>{_text(item.name)}</b><br/>{_text(item.description)}", small),
-            Paragraph(_text(item.quantity), small),
-            Paragraph(_text(item.unit_price), amount),
-            Paragraph(_text(item.total_price), amount),
+            Paragraph(
+                f"<b>{escape(_text(item.name))}</b><br/>{escape(_text(item.description))}",
+                styles["small"],
+            ),
+            _paragraph(item.quantity, styles["small"]),
+            _paragraph(_money(item.unit_price), styles["right"]),
+            _paragraph(_money(item.total_price), styles["right"]),
         ])
     cost_rows.extend([
-        [Paragraph("Subtotal", body), "", "", Paragraph(_text(quotation.subtotal), amount)],
-        [Paragraph("Discount", body), "", "", Paragraph(_text(quotation.discount_amount), amount)],
-        [Paragraph("Tax", body), "", "", Paragraph(_text(quotation.tax_amount), amount)],
-        [Paragraph("TOTAL", body), "", "", Paragraph(f"<b>{_text(quotation.total_amount)}</b>", amount)],
+        [_paragraph("Subtotal", styles["label"]), "", "", _paragraph(_money(quotation.subtotal), styles["right"])],
+        [_paragraph("Discount", styles["label"]), "", "", _paragraph(_money(quotation.discount_amount), styles["right"])],
+        [_paragraph("Tax", styles["label"]), "", "", _paragraph(_money(quotation.tax_amount), styles["right"])],
+        [_paragraph("TOTAL", styles["label"]), "", "", _paragraph(_money(quotation.total_amount), styles["amount"])],
     ])
-    story.append(Table(cost_rows, colWidths=[92 * mm, 20 * mm, 30 * mm, 32 * mm], repeatRows=1, style=TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B7C6D4")),
-        ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#EAF1F7")),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ])))
+    cost_table = Table(
+        cost_rows,
+        colWidths=[82 * mm, 20 * mm, 34 * mm, 38 * mm],
+        repeatRows=1,
+        style=document_table_style(repeat_rows=1, label_columns=()),
+    )
+    cost_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, -1), (-1, -1), BRAND_PALE),
+        ("LINEABOVE", (0, -1), (-1, -1), 0.8, BRAND_NAVY),
+    ]))
+    story.append(cost_table)
 
     for heading, content in (("INCLUSIONS", quotation.inclusion), ("EXCLUSIONS", quotation.exclusion), ("IMPORTANT NOTES", quotation.important_notes), ("TERMS", quotation.terms_and_conditions)):
         if content:
-            story.extend([Paragraph(heading, section), Paragraph(_text(content).replace("\n", "<br/>"), body)])
+            story.extend([
+                Paragraph(heading, styles["section"]),
+                _paragraph(content, styles["body"]),
+            ])
 
-    document.build(story)
+    document.build(story, onFirstPage=draw_page_footer, onLaterPages=draw_page_footer)
     return buffer.getvalue()
 
 

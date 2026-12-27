@@ -12,9 +12,11 @@ from app.core.enums import CostItemType
 from app.services.booking_pdf_service import (
     build_booking_invoice_pdf,
     build_booking_pdf,
+    build_booking_payment_receipt_pdf,
     build_booking_voucher_pdf,
 )
 from app.services.booking_service import BookingService
+from app.services.financial_voucher_pdf_service import build_financial_voucher_pdf
 from app.services.quotation_service import QuotationService
 
 
@@ -163,6 +165,69 @@ def test_booking_invoice_includes_totals_and_recorded_payments():
     assert "INR 17,000.00" in text
     assert "UPI-TXN-001" in text
     assert "Advance deposit" in text
+
+
+def test_booking_payment_receipt_matches_receipt_template():
+    booking = _booking()
+    booking.departure_date = datetime(2026, 12, 1)
+    booking.paid_amount = Decimal("1200.00")
+    booking.due_amount = Decimal("18800.00")
+    payment = SimpleNamespace(
+        id="payment-id",
+        transaction_code="PAY-RECEIPT-001",
+        transaction_date=datetime(2026, 11, 15),
+        amount=Decimal("1200.00"),
+        currency="INR",
+        payment_method="UPI",
+        status="COMPLETED",
+        gateway_transaction_id="UPI-RECEIPT-001",
+        reference=None,
+        description="Advance payment",
+    )
+
+    text = _pdf_text(build_booking_payment_receipt_pdf(booking, payment))
+
+    assert "BOOKING PAYMENT RECEIPT" in text
+    assert "PAY-RECEIPT-001" in text
+    assert "Amit Guest" in text
+    assert "01 Dec 2026" in text
+    assert "One Thousand Two Hundred Rupees Only" in text
+    assert "Total received to date" in text
+    assert "UPI-RECEIPT-001" in text
+    assert "GUEST SIGNATURE WITH DATE" in text
+
+
+def test_financial_voucher_uses_shared_brand_and_keeps_approval_details():
+    transaction = SimpleNamespace(
+        transaction_code="EXP-VOUCHER-001",
+        transaction_type="EXPENSE",
+        transaction_date=datetime(2026, 11, 15),
+        expense_type="HOTEL",
+        category=None,
+        booking=SimpleNamespace(booking_code="BK-VOUCHER-001"),
+        customer=SimpleNamespace(name="Amit Guest"),
+        vendor=None,
+        hotel=None,
+        vehicle=None,
+        payment_method="BANK_TRANSFER",
+        status="COMPLETED",
+        expense_approval_status="APPROVED",
+        approved_by_account=SimpleNamespace(name="Admin Approver"),
+        approved_at=datetime(2026, 11, 16),
+        currency="INR",
+        amount=Decimal("3400.00"),
+        description="Hotel payment",
+        reference="BANK-REF-001",
+        created_by_account=SimpleNamespace(name="Finance Staff"),
+    )
+
+    text = _pdf_text(build_financial_voucher_pdf(transaction))
+
+    assert "COOCHBEHAR TRAVELS" in text
+    assert "EXPENSE VOUCHER" in text
+    assert "Admin Approver" in text
+    assert "BANK-REF-001" in text
+    assert "INR 3,400.00" in text
 
 
 def test_booking_voucher_download_returns_not_found_when_type_is_missing():
