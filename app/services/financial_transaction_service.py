@@ -8,7 +8,7 @@ from typing import Any, Iterable
 from fastapi import HTTPException, status
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, TableStyle
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, joinedload
 
@@ -29,6 +29,7 @@ from app.models.hotel import Hotel
 from app.models.vehicle import Vehicle
 from app.models.vendor import Vendor
 from app.services.financial_voucher_pdf_service import build_financial_voucher_pdf
+from app.services.pdf_theme import full_width_table
 from app.services.vendor_payment_reporting import net_vendor_payment_expenses
 
 
@@ -735,7 +736,11 @@ class FinancialTransactionService:
                 row.get("transaction_date", ""),
                 row.get("status", ""),
             ])
-        table = Table(data)
+        table = full_width_table(
+            data,
+            [80, 70, 100, 65, 75, 78],
+            width=doc.width,
+        )
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),

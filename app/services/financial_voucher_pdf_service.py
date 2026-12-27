@@ -7,9 +7,10 @@ from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
 from app.services.pdf_theme import (
+    A4_CONTENT_WIDTH,
     BRAND_NAVY,
     BRAND_ORANGE,
     BRAND_PALE,
@@ -17,6 +18,8 @@ from app.services.pdf_theme import (
     document_styles,
     document_table_style,
     draw_page_footer,
+    full_width_table,
+    section_header,
 )
 
 
@@ -45,8 +48,8 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
     document = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        rightMargin=17 * mm,
-        leftMargin=17 * mm,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
         topMargin=12 * mm,
         bottomMargin=16 * mm,
         title=f"Financial Voucher {transaction.transaction_code}",
@@ -88,7 +91,12 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
         ])
 
     table_rows = [[_paragraph(label, heading), _paragraph(value, body)] for label, value in details]
-    detail_table = Table(table_rows, colWidths=[55 * mm, 115 * mm], style=document_table_style())
+    detail_table = full_width_table(
+        table_rows,
+        [55 * mm, 115 * mm],
+        width=A4_CONTENT_WIDTH,
+        style=document_table_style(),
+    )
     amount = f"{_text(getattr(transaction, 'currency', None) or 'INR')} {_money(getattr(transaction, 'amount', 0))}"
     signature_rows = [
         [_paragraph("Prepared by", styles["table_header"]), _paragraph("Checked and approved by", styles["table_header"]), _paragraph("Authorized signature", styles["table_header"])],
@@ -96,9 +104,10 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
          _paragraph(approval_name if is_expense else "", body),
          Paragraph("<br/><br/>________________________", body)],
     ]
-    signature_table = Table(
+    signature_table = full_width_table(
         signature_rows,
-        colWidths=[56 * mm, 56 * mm, 58 * mm],
+        [56 * mm, 56 * mm, 58 * mm],
+        width=A4_CONTENT_WIDTH,
         style=TableStyle([
             ("GRID", (0, 0), (-1, -1), 0.35, BRAND_PALE),
             ("BACKGROUND", (0, 0), (-1, 0), BRAND_PALE),
@@ -116,18 +125,20 @@ def build_financial_voucher_pdf(transaction: Any) -> bytes:
         Spacer(1, 6 * mm),
         detail_table,
         Spacer(1, 5 * mm),
-        Paragraph("TRANSACTION NOTES", styles["section"]),
-        Table(
+        section_header("TRANSACTION NOTES", styles["section"]),
+        full_width_table(
             [[_paragraph("Description", heading), _paragraph(getattr(transaction, "description", None), body)],
              [_paragraph("Reference", heading), _paragraph(getattr(transaction, "reference", None), body)]],
-            colWidths=[55 * mm, 115 * mm],
+            [55 * mm, 115 * mm],
+            width=A4_CONTENT_WIDTH,
             style=document_table_style(),
         ),
         Spacer(1, 5 * mm),
-        Paragraph("VOUCHER AMOUNT", styles["section"]),
-        Table(
+        section_header("VOUCHER AMOUNT", styles["section"]),
+        full_width_table(
             [[_paragraph("Amount", heading), Paragraph(amount, styles["amount"])]],
-            colWidths=[55 * mm, 115 * mm],
+            [55 * mm, 115 * mm],
+            width=A4_CONTENT_WIDTH,
             style=TableStyle([
                 ("BOX", (0, 0), (-1, -1), 0.8, BRAND_NAVY),
                 ("LINEBEFORE", (0, 0), (0, 0), 2, BRAND_ORANGE),

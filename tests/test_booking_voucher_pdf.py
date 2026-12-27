@@ -17,7 +17,19 @@ from app.services.booking_pdf_service import (
 )
 from app.services.booking_service import BookingService
 from app.services.financial_voucher_pdf_service import build_financial_voucher_pdf
+from app.services.pdf_theme import A4_CONTENT_WIDTH, document_styles, full_width_table, section_header
 from app.services.quotation_service import QuotationService
+
+
+def test_pdf_tables_and_section_labels_fill_the_page_content_width():
+    styles = document_styles("PdfWidth")
+    tables = [
+        full_width_table([["Name", "Mobile", "Email"]], [62, 44, 62]),
+        section_header("CHARGES", styles["section"]),
+    ]
+
+    for table in tables:
+        assert sum(table._colWidths) == pytest.approx(A4_CONTENT_WIDTH)
 
 
 def _pdf_text(content: bytes) -> str:

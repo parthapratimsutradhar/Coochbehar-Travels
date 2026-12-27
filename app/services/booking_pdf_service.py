@@ -12,6 +12,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 from app.models.booking import Booking
 from app.services.cdn_service import upload_content_to_cdn
 from app.services.pdf_theme import (
+    A4_CONTENT_WIDTH,
     BRAND_NAVY,
     BRAND_ORANGE,
     BRAND_PALE,
@@ -19,6 +20,8 @@ from app.services.pdf_theme import (
     document_styles,
     document_table_style,
     draw_page_footer,
+    full_width_table,
+    section_header,
 )
 
 
@@ -104,9 +107,10 @@ def _styles():
 
 
 def _table(rows: list[list[Any]], widths: list[float], repeat_rows: int = 0) -> Table:
-    return Table(
+    return full_width_table(
         rows,
-        colWidths=widths,
+        widths,
+        width=A4_CONTENT_WIDTH,
         repeatRows=repeat_rows,
         style=document_table_style(repeat_rows=repeat_rows),
     )
@@ -205,7 +209,7 @@ def _hotel_voucher_elements(
             Spacer(1, 4 * mm),
         ])
     else:
-        elements.append(Paragraph("FIT HOTEL CONFIRMATION VOUCHER", section))
+        elements.append(section_header("FIT HOTEL CONFIRMATION VOUCHER", section))
     elements.extend([
         _table(
             _voucher_label_rows([
@@ -214,7 +218,7 @@ def _hotel_voucher_elements(
             ], small, body),
             [52 * mm, 122 * mm],
         ),
-        Paragraph("TOURIST DETAILS", section),
+        section_header("TOURIST DETAILS", section),
         _table(
             _voucher_label_rows([
                 ("Booking in the name of", _guest_name(booking)),
@@ -236,7 +240,7 @@ def _hotel_voucher_elements(
         if room_type:
             room_details += f" - {room_type}"
         elements.extend([
-            Paragraph("HOTEL BOOKING DETAILS" if len(items) == 1 else f"HOTEL BOOKING DETAILS {index}", section),
+            section_header("HOTEL BOOKING DETAILS" if len(items) == 1 else f"HOTEL BOOKING DETAILS {index}", section),
             _table(
                 [
                     [_paragraph("Hotel name", small), _paragraph(getattr(hotel, "hotel_name", "") or getattr(master, "name", ""), body)],
@@ -255,7 +259,7 @@ def _hotel_voucher_elements(
 
     amount = _voucher_balance(items)
     elements.extend([
-        Paragraph("BALANCE PAYMENT DETAILS", section),
+        section_header("BALANCE PAYMENT DETAILS", section),
         _table(
             _voucher_label_rows([
                 ("Balance payment", f"Rs {_money(amount)}/-" if amount is not None else ""),
@@ -289,7 +293,7 @@ def _vehicle_voucher_elements(
             Spacer(1, 4 * mm),
         ])
     else:
-        elements.append(Paragraph("FIT VEHICLE CONFIRMATION VOUCHER", section))
+        elements.append(section_header("FIT VEHICLE CONFIRMATION VOUCHER", section))
     coordinator = getattr(booking, "sales_account", None)
     elements.extend([
         _table(
@@ -299,7 +303,7 @@ def _vehicle_voucher_elements(
             ], small, body),
             [52 * mm, 122 * mm],
         ),
-        Paragraph("TOURIST DETAILS", section),
+        section_header("TOURIST DETAILS", section),
         _table(
             _voucher_label_rows([
                 ("Booking in the name of", _guest_name(booking)),
@@ -317,7 +321,7 @@ def _vehicle_voucher_elements(
         vehicle_name = getattr(vehicle, "vehicle_name", "") or getattr(master, "name", "")
         vehicle_type = _text(getattr(vehicle, "vehicle_type", None) or getattr(master, "vehicle_type", None))
         elements.extend([
-            Paragraph("BOOKING DETAILS" if len(items) == 1 else f"BOOKING DETAILS {index}", section),
+            section_header("BOOKING DETAILS" if len(items) == 1 else f"BOOKING DETAILS {index}", section),
             _table(
                 [
                     [_paragraph("Pick up", small), _paragraph(getattr(vehicle, "pickup_location", ""), body), _paragraph("Pick up date", small), _paragraph(_date(getattr(vehicle, "start_date", None)), body)],
@@ -345,13 +349,13 @@ def _vehicle_voucher_elements(
                 _paragraph(plan, small),
             ])
         elements.extend([
-            Paragraph("PLANNED ITINERARY", section),
+            section_header("PLANNED ITINERARY", section),
             _table(itinerary_rows, [18 * mm, 35 * mm, 121 * mm], repeat_rows=1),
         ])
 
     amount = _voucher_balance(items)
     elements.extend([
-        Paragraph("PAYMENT DETAILS", section),
+        section_header("PAYMENT DETAILS", section),
         _table(
             _voucher_label_rows([
                 ("Balance payment", f"Rs {_money(amount)}/-" if amount is not None else ""),
@@ -367,9 +371,10 @@ def _vehicle_voucher_elements(
 
 
 def _signature_table(style: ParagraphStyle) -> Table:
-    return Table(
+    return full_width_table(
         [[_paragraph("SIGNATURE OF CUSTOMER", style), _paragraph("SIGNATURE OF AUTHORITY", style)]],
-        colWidths=[87 * mm, 87 * mm],
+        [87 * mm, 87 * mm],
+        width=A4_CONTENT_WIDTH,
         style=TableStyle([
             ("LINEABOVE", (0, 0), (0, 0), 0.8, BRAND_ORANGE),
             ("LINEABOVE", (1, 0), (1, 0), 0.8, BRAND_ORANGE),
@@ -384,8 +389,8 @@ def build_booking_voucher_pdf(booking: Booking, voucher_type: str) -> bytes:
     document = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        rightMargin=18 * mm,
-        leftMargin=18 * mm,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
         topMargin=12 * mm,
         bottomMargin=14 * mm,
         title=f"{voucher_type.title()} voucher {booking.booking_code}",
@@ -442,7 +447,7 @@ def build_booking_pdf(booking: Booking) -> bytes:
             ("Travellers", f"{_party_count(booking)} person(s)"),
             ("Booking status", _text(booking.status)),
         ], styles["label"], body), [42 * mm, 132 * mm]),
-        Paragraph("TRAVELLERS", section),
+        section_header("TRAVELLERS", section),
     ]
 
     traveller_rows = [[
@@ -460,7 +465,7 @@ def build_booking_pdf(booking: Booking) -> bytes:
         traveller_rows.append([_paragraph("No traveller details supplied", small), "", ""])
     story.append(_table(traveller_rows, [62 * mm, 44 * mm, 62 * mm], repeat_rows=1))
 
-    story.append(Paragraph("ITINERARY", section))
+    story.append(section_header("ITINERARY", section))
     itinerary_rows = [[
         Paragraph("Day", styles["table_header"]),
         Paragraph("Date", styles["table_header"]),
@@ -481,7 +486,7 @@ def build_booking_pdf(booking: Booking) -> bytes:
         itinerary_rows.append([_paragraph("No itinerary supplied", small), "", "", ""])
     story.append(_table(itinerary_rows, [12 * mm, 28 * mm, 92 * mm, 42 * mm], repeat_rows=1))
 
-    story.append(Paragraph("BOOKING COSTS", section))
+    story.append(section_header("BOOKING COSTS", section))
     cost_rows = [[
         Paragraph("Particulars", styles["table_header"]),
         Paragraph("Quantity", styles["table_header"]),
@@ -524,8 +529,8 @@ def build_booking_invoice_pdf(booking: Booking, payments: list[Any]) -> bytes:
     document = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        rightMargin=18 * mm,
-        leftMargin=18 * mm,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
         topMargin=12 * mm,
         bottomMargin=14 * mm,
         title=f"Invoice {booking.booking_code}",
@@ -562,7 +567,7 @@ def build_booking_invoice_pdf(booking: Booking, payments: list[Any]) -> bytes:
             ], small, body),
             [52 * mm, 122 * mm],
         ),
-        Paragraph("CHARGES", section),
+        section_header("CHARGES", section),
     ]
 
     cost_rows = [[
@@ -598,7 +603,7 @@ def build_booking_invoice_pdf(booking: Booking, payments: list[Any]) -> bytes:
     ])
     story.append(_table(cost_rows, [78 * mm, 14 * mm, 40 * mm, 42 * mm], repeat_rows=1))
 
-    story.append(Paragraph("PAYMENT HISTORY", section))
+    story.append(section_header("PAYMENT HISTORY", section))
     payment_rows = [[
         _paragraph("Date", small),
         _paragraph("Amount (INR)", small),
@@ -634,8 +639,8 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
     document = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        rightMargin=18 * mm,
-        leftMargin=18 * mm,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
         topMargin=12 * mm,
         bottomMargin=14 * mm,
         title=f"Payment Receipt {booking.booking_code}",
@@ -654,7 +659,7 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
     total_amount = _money(getattr(booking, "total_amount", 0))
     paid_amount = _money(getattr(booking, "paid_amount", 0))
     due_amount = _money(getattr(booking, "due_amount", 0))
-    signature_table = Table(
+    signature_table = full_width_table(
         [
             [
                 _paragraph("GUEST SIGNATURE WITH DATE", small),
@@ -662,7 +667,8 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
             ],
             ["____________________________", "____________________________"],
         ],
-        colWidths=[87 * mm, 87 * mm],
+        [87 * mm, 87 * mm],
+        width=A4_CONTENT_WIDTH,
         style=TableStyle([
             ("LINEABOVE", (0, 0), (-1, 0), 0.8, BRAND_ORANGE),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
@@ -693,7 +699,7 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
             ], small, body),
             [52 * mm, 122 * mm],
         ),
-        Paragraph("PAYMENT DETAILS", section),
+        section_header("PAYMENT DETAILS", section),
         _table(
             _voucher_label_rows([
                 ("Amount received (figures)", f"{currency} {amount}"),
@@ -707,7 +713,7 @@ def build_booking_payment_receipt_pdf(booking: Booking, payment: Any) -> bytes:
             [52 * mm, 122 * mm],
         ),
         Spacer(1, 4 * mm),
-        Paragraph("BOOKING PAYMENT SUMMARY", section),
+        section_header("BOOKING PAYMENT SUMMARY", section),
         _table(
             _voucher_label_rows([
                 ("Total package amount", f"INR {total_amount}"),
