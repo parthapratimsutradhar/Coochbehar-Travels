@@ -105,7 +105,7 @@ def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphS
             borderColor=BRAND_ORANGE,
             borderWidth=0,
             borderPadding=(4, 6, 4, 6),
-            spaceBefore=8,
+            spaceBefore=12,
             spaceAfter=4,
         ),
         "body": body,
