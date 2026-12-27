@@ -16,9 +16,61 @@ PAGE_TINT = colors.HexColor("#F2F7FC")
 TEXT_COLOR = colors.HexColor("#162B44")
 MUTED_COLOR = colors.HexColor("#62788D")
 BORDER_COLOR = colors.HexColor("#8DA5BD")
+A4_CONTENT_WIDTH = A4[0] - (32 * mm)
 
 COOCHBEHAR_LOGO_PATH = Path(__file__).resolve().parents[2] / "media" / "coochbehar-travel-logo.png"
 GANTABYAA_LOGO_PATH = Path(__file__).resolve().parents[2] / "media" / "gantabyaa-logo.jpg"
+
+
+def _scaled_column_widths(column_widths: list[float], width: float) -> list[float]:
+    total_width = sum(column_widths)
+    if total_width <= 0:
+        raise ValueError("PDF table column widths must have a positive total width.")
+    scale = width / total_width
+    return [column_width * scale for column_width in column_widths]
+
+
+def full_width_table(
+    data: list[list],
+    column_widths: list[float],
+    width: float = A4_CONTENT_WIDTH,
+    **kwargs,
+) -> Table:
+    return Table(
+        data,
+        colWidths=_scaled_column_widths(column_widths, width),
+        hAlign="LEFT",
+        **kwargs,
+    )
+
+
+def section_header(title: str, style: ParagraphStyle, width: float = A4_CONTENT_WIDTH) -> Table:
+    text_style = ParagraphStyle(
+        f"{style.name}Text",
+        parent=style,
+        backColor=None,
+        borderColor=None,
+        borderWidth=0,
+        borderPadding=0,
+        spaceBefore=0,
+        spaceAfter=0,
+    )
+    header = full_width_table(
+        [[Paragraph(escape(title), text_style)]],
+        [width],
+        width=width,
+        style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), BRAND_PALE),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]),
+    )
+    header.spaceBefore = style.spaceBefore
+    header.spaceAfter = style.spaceAfter
+    return header
 
 
 def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphStyle]:
@@ -101,10 +153,9 @@ def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphS
             fontSize=9,
             leading=11,
             textColor=BRAND_DEEP,
-            backColor=BRAND_PALE,
-            borderColor=BRAND_ORANGE,
+            borderColor=None,
             borderWidth=0,
-            borderPadding=(4, 6, 4, 6),
+            borderPadding=0,
             spaceBefore=12,
             spaceAfter=3 * mm,
         ),
@@ -147,6 +198,8 @@ def document_styles(prefix: str, body_size: float = 8.5) -> dict[str, ParagraphS
 
 
 def brand_header(title: str, styles: dict[str, ParagraphStyle]) -> Table:
+    logo_column_widths = _scaled_column_widths([37 * mm, 100 * mm, 37 * mm], A4_CONTENT_WIDTH)
+    contact_column_widths = _scaled_column_widths([48 * mm, 34 * mm, 56 * mm, 36 * mm], A4_CONTENT_WIDTH)
     coochbehar_logo = Image(
         str(COOCHBEHAR_LOGO_PATH),
         width=31 * mm,
@@ -172,7 +225,7 @@ def brand_header(title: str, styles: dict[str, ParagraphStyle]) -> Table:
                 styles["categories"],
             )],
         ],
-        colWidths=[100 * mm],
+        colWidths=[logo_column_widths[1]],
         style=TableStyle([
             ("BACKGROUND", (0, 2), (-1, 2), BRAND_PALE),
             ("BOX", (0, 2), (-1, 2), 0.6, colors.HexColor("#9BC8E8")),
@@ -200,7 +253,7 @@ def brand_header(title: str, styles: dict[str, ParagraphStyle]) -> Table:
             ]
             for label, value in contact_cells
         ]],
-        colWidths=[48 * mm, 34 * mm, 56 * mm, 36 * mm],
+        colWidths=contact_column_widths,
         style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LINEBEFORE", (1, 0), (-1, -1), 0.6, BRAND_PALE),
@@ -216,7 +269,7 @@ def brand_header(title: str, styles: dict[str, ParagraphStyle]) -> Table:
             [contact, "", ""],
             [Paragraph(escape(title), styles["document_title"]), "", ""],
         ],
-        colWidths=[37 * mm, 100 * mm, 37 * mm],
+        colWidths=logo_column_widths,
         style=TableStyle([
             ("SPAN", (0, 1), (-1, 1)),
             ("SPAN", (0, 2), (-1, 2)),
