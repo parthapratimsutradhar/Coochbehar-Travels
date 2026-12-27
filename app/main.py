@@ -2,11 +2,13 @@ import asyncio
 import copy
 import logging
 from datetime import datetime
+from pathlib import Path
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from scalar_fastapi import get_scalar_api_reference
 
 from app.core.config import settings
@@ -151,6 +153,11 @@ app.add_middleware(
 )
 
 register_exception_handlers(app)
+app.mount(
+    "/media",
+    StaticFiles(directory=str(Path(__file__).resolve().parent.parent / "media")),
+    name="media",
+)
 
 
 # ── API routers ───────────────────────────────────────────────────────
@@ -299,28 +306,117 @@ async def public_openapi_json():
 
 
 # ── Scalar documentation pages ────────────────────────────────────────
+DOCS_CUSTOM_CSS = """
+body::before {
+  content: "COOCHBEHAR TRAVEL\\A Your trusted travel partner since 1994";
+  position: fixed;
+  z-index: 10000;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 118px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 205px 24px;
+  white-space: pre;
+  text-align: center;
+  color: #123d88;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.12;
+  background:
+    url("/media/coochbehar-travel-logo.png") left 18px center / 178px auto no-repeat,
+    url("/media/gantabyaa-logo.jpg") right 18px center / 145px auto no-repeat,
+    linear-gradient(145deg, #f8fbff 0%, #fff 60%, #f6f9ff 100%);
+  border-bottom: 3px solid #0b63ce;
+}
+
+body::after {
+  content: "99322 04885 / 77974 73127        www.gantabyaa.com        coochbehartravels2014@gmail.com";
+  position: fixed;
+  z-index: 10001;
+  top: 118px;
+  left: 0;
+  right: 0;
+  height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: #0873c9;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  border-bottom: 1px solid #d7e5f5;
+}
+
+.scalar-app,
+.scalar-client,
+.darklight {
+  padding-top: 156px;
+}
+
+@media (max-width: 900px) {
+  body::before {
+    height: 96px;
+    padding: 10px 122px 18px;
+    background-size: 112px auto, 88px auto, auto;
+    background-position: left 8px center, right 8px center, center;
+    font-size: 18px;
+  }
+
+  body::after {
+    top: 96px;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+
+  .scalar-app,
+  .scalar-client,
+  .darklight {
+    padding-top: 128px;
+  }
+}
+"""
+
+
+def _docs_reference(openapi_url: str, title: str):
+    return get_scalar_api_reference(
+        openapi_url=openapi_url,
+        title=title,
+        scalar_favicon_url="/media/gantabyaa-logo.jpg",
+        custom_css=DOCS_CUSTOM_CSS,
+    )
+
+
 @app.get("/docs", include_in_schema=False)
 @app.get("/scalar", include_in_schema=False)
 async def enduser_docs():
-    return get_scalar_api_reference(
-        openapi_url="/openapi/enduser.json",
-        title="Coochbehar Travels — Enduser API Documentation",
+    return _docs_reference(
+        "/openapi/enduser.json",
+        "Coochbehar Travels — Enduser API Documentation",
     )
 
 
 @app.get("/admin/docs", include_in_schema=False)
 async def admin_docs():
-    return get_scalar_api_reference(
-        openapi_url="/openapi/admin.json",
-        title="Coochbehar Travels — Admin API Documentation",
+    return _docs_reference(
+        "/openapi/admin.json",
+        "Coochbehar Travels — Admin API Documentation",
     )
 
 
 @app.get("/public/docs", include_in_schema=False)
 async def public_docs():
-    return get_scalar_api_reference(
-        openapi_url="/openapi/public.json",
-        title="Coochbehar Travels — Public API Documentation",
+    return _docs_reference(
+        "/openapi/public.json",
+        "Coochbehar Travels — Public API Documentation",
     )
 
 
