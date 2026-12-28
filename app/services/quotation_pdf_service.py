@@ -10,19 +10,21 @@ from reportlab.platypus import (
     Paragraph,
     SimpleDocTemplate,
     Spacer,
-    Table,
     TableStyle,
 )
 
 from app.models.quotation import Quotation
 from app.services.cdn_service import upload_content_to_cdn
 from app.services.pdf_theme import (
+    A4_CONTENT_WIDTH,
     BRAND_NAVY,
     BRAND_PALE,
     brand_header,
     document_styles,
     document_table_style,
     draw_page_footer,
+    full_width_table,
+    section_header,
 )
 
 
@@ -71,19 +73,20 @@ def build_quotation_pdf(quotation: Quotation) -> bytes:
         story.append(Paragraph(f"Prepared exclusively for {escape(_text(customer))}", styles["body"]))
     story.extend([
         Spacer(1, 2 * mm),
-        Table(
+        full_width_table(
             [
                 [_paragraph("Proposal reference", styles["label"]), _paragraph(quotation.quotation_code, styles["body"])],
                 [_paragraph("Travel dates", styles["label"]), _paragraph(travel_dates or "To be confirmed", styles["body"])],
                 [_paragraph("Status", styles["label"]), _paragraph(quotation.status, styles["body"])],
                 [_paragraph("Valid until", styles["label"]), _paragraph(_date(getattr(quotation, "valid_until", None)) or "—", styles["body"])],
             ],
-            colWidths=[42 * mm, 132 * mm],
+            [42 * mm, 132 * mm],
+            width=A4_CONTENT_WIDTH,
             style=document_table_style(label_columns=(0,)),
         ),
     ])
 
-    story.append(Paragraph("DETAILED TOUR ITINERARY", styles["section"]))
+    story.append(section_header("DETAILED TOUR ITINERARY", styles["section"]))
 
     itinerary_rows = [[
         _paragraph("Day", styles["table_header"]),
@@ -103,14 +106,15 @@ def build_quotation_pdf(quotation: Quotation) -> bytes:
         ])
     if len(itinerary_rows) == 1:
         itinerary_rows.append([_paragraph("No itinerary supplied", styles["small"]), "", "", ""])
-    story.append(Table(
+    story.append(full_width_table(
         itinerary_rows,
-        colWidths=[12 * mm, 28 * mm, 92 * mm, 42 * mm],
+        [12 * mm, 28 * mm, 92 * mm, 42 * mm],
+        width=A4_CONTENT_WIDTH,
         repeatRows=1,
         style=document_table_style(repeat_rows=1, label_columns=()),
     ))
 
-    story.append(Paragraph("PACKAGE COST", styles["section"]))
+    story.append(section_header("PACKAGE COST", styles["section"]))
     cost_rows = [[
         _paragraph("Particulars", styles["table_header"]),
         _paragraph("Quantity", styles["table_header"]),
@@ -135,9 +139,10 @@ def build_quotation_pdf(quotation: Quotation) -> bytes:
         [_paragraph("Tax", styles["label"]), "", "", _paragraph(_money(quotation.tax_amount), styles["right"])],
         [_paragraph("TOTAL", styles["label"]), "", "", _paragraph(_money(quotation.total_amount), styles["amount"])],
     ])
-    cost_table = Table(
+    cost_table = full_width_table(
         cost_rows,
-        colWidths=[82 * mm, 20 * mm, 34 * mm, 38 * mm],
+        [82 * mm, 20 * mm, 34 * mm, 38 * mm],
+        width=A4_CONTENT_WIDTH,
         repeatRows=1,
         style=document_table_style(repeat_rows=1, label_columns=()),
     )
@@ -150,7 +155,7 @@ def build_quotation_pdf(quotation: Quotation) -> bytes:
     for heading, content in (("INCLUSIONS", quotation.inclusion), ("EXCLUSIONS", quotation.exclusion), ("IMPORTANT NOTES", quotation.important_notes), ("TERMS", quotation.terms_and_conditions)):
         if content:
             story.extend([
-                Paragraph(heading, styles["section"]),
+                section_header(heading, styles["section"]),
                 _paragraph(content, styles["body"]),
             ])
 
