@@ -192,7 +192,7 @@ class TourPointsService:
                 "start_date": None,
                 "end_date": None,
                 "event_name": None,
-                "is_visible": True,
+                "is_visible": False,
                 "updated_at": None,
                 "updated_by_account_id": None,
             }
@@ -258,6 +258,8 @@ class TourPointsService:
 
     def get_customer_ranking(self, customer_id: uuid.UUID) -> dict:
         range_start, range_end = self.get_active_ranking_range(use_visibility=True)
+        if self.get_leaderboard_configuration()["is_visible"] is False:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leaderboard is not currently visible.")
         current = self.repo.rank_for_account(
             customer_id,
             range_start=range_start,

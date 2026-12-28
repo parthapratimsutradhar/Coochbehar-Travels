@@ -724,6 +724,25 @@ def test_public_and_customer_rankings_use_latest_balances_without_private_data(d
     assert {"success", "message", "error"}.issubset(admin_schemas["ErrorResponse"]["properties"])
 
 
+def test_leaderboard_is_hidden_without_configuration(db):
+    def override_get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            public_config = client.get("/api/v1/public/ranking/configuration")
+            public_ranking = client.get("/api/v1/public/ranking")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert public_config.status_code == 200
+    assert public_config.json()["enabled"] is False
+    assert public_config.json()["is_visible"] is False
+    assert public_ranking.status_code == 200
+    assert public_ranking.json()["data"] == []
+
+
 def test_leaderboard_configuration_controls_period_rankings(db):
     today = date.today()
     customer_one = make_account(db, role=AccountRole.CUSTOMER, code="C-EVENT-1", name="Event One")
