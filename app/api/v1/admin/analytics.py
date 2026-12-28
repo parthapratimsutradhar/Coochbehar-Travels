@@ -49,7 +49,16 @@ router = APIRouter(
     tags=["Admin - Analytics & Visitor Intelligence"],
 )
 
-DateFilterLiteral = Literal["today", "yesterday", "7d", "30d", "90d"]
+DateFilterLiteral = Literal[
+    "today",
+    "yesterday",
+    "this_week",
+    "this_month",
+    "7d",
+    "30d",
+    "60d",
+    "90d",
+]
 
 
 def _visitor_response(visitor: Visitor) -> VisitorResponse:
@@ -76,6 +85,14 @@ def _date_range(date_filter: str) -> tuple[datetime, datetime]:
     if date_filter == "yesterday":
         y = today_start - timedelta(days=1)
         return y, today_start
+    if date_filter == "this_week":
+        week_start = today_start - timedelta(days=now.weekday())
+        return week_start, today_end
+    if date_filter == "this_month":
+        month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+        return month_start, today_end
+    if date_filter == "60d":
+        return today_start - timedelta(days=60), today_end
     if date_filter == "7d":
         return today_start - timedelta(days=7), today_end
     if date_filter == "30d":
@@ -305,9 +322,7 @@ def get_analytics_overview(
             Visitor.first_seen <= end,
         )
     ).scalar_one() or 0
-    visitors_today = db.execute(
-        select(func.count(Visitor.id)).where(Visitor.first_seen >= today_start)
-    ).scalar_one() or 0
+    visitors_today = total_visitors
 
     session_cutoff = now - timedelta(minutes=30)
     active_sessions = db.execute(
@@ -317,8 +332,11 @@ def get_analytics_overview(
         )
     ).scalar_one() or 0
 
-    events_today = db.execute(
-        select(func.count(VisitorEvent.id)).where(VisitorEvent.created_at >= today_start)
+    events_in_period = db.execute(
+        select(func.count(VisitorEvent.id)).where(
+            VisitorEvent.created_at >= start,
+            VisitorEvent.created_at <= end,
+        )
     ).scalar_one() or 0
 
     avg_score = db.execute(
@@ -341,7 +359,7 @@ def get_analytics_overview(
             total_visitors=total_visitors,
             visitors_today=visitors_today,
             active_sessions=active_sessions,
-            total_events_today=events_today,
+            total_events_today=events_in_period,
             average_lead_score=round(float(avg_score), 2),
             high_intent_visitors_count=high_intent_count,
         ),
