@@ -1,5 +1,6 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +10,7 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.enums import TourType, AccountRole
+from app.core.enums import TourType, AccountRole, OfferDiscountType, OfferStatus
 from app.db.database import get_db
 from app.main import app
 from app.models.base import Base
@@ -19,6 +20,7 @@ from app.models.tour_variant import TourVariant
 from app.models.tour_detail import TourDetail
 from app.models.tour_departure import TourDeparture
 from app.models.account import Account
+from app.models.tour_offer import TourOffer
 from app.utils.security import create_access_token
 
 compiles(JSONB, "sqlite")(lambda type_, compiler, **kw: "JSON")
@@ -703,6 +705,50 @@ def test_admin_tour_package_list_handles_package_without_destination_relation(cl
     items = response.json()["data"]
     assert len(items) >= 1
     assert any(item["id"] == str(package.id) for item in items)
+
+
+def test_staff_can_list_and_view_tour_offer_links(client, staff_user, db_session):
+    offer = TourOffer(
+        name="Staff View Offer",
+        status=OfferStatus.ACTIVE,
+        discount_type=OfferDiscountType.PERCENTAGE,
+        discount_value=Decimal("10"),
+        usage_limit=100,
+        per_customer_limit=2,
+        valid_from=datetime(2026, 7, 1, tzinfo=timezone.utc),
+        valid_until=datetime(2026, 12, 31, tzinfo=timezone.utc),
+        is_active=True,
+    )
+    db_session.add(offer)
+    db_session.commit()
+    db_session.refresh(offer)
+
+    auth_header = {"Authorization": f"Bearer {make_token(staff_user)}"}
+
+    list_response = client.get("/api/v1/admin/tour-offers", headers=auth_header)
+    assert list_response.status_code == 200
+    assert any(item["id"] == str(offer.id) for item in list_response.json()["data"])
+
+    variants_response = client.get(
+        f"/api/v1/admin/tour-offers/{offer.id}/variants",
+        headers=auth_header,
+    )
+    assert variants_response.status_code == 200
+    assert variants_response.json()["data"] == []
+
+    bookings_response = client.get(
+        f"/api/v1/admin/tour-offers/{offer.id}/bookings",
+        headers=auth_header,
+    )
+    assert bookings_response.status_code == 200
+    assert bookings_response.json()["data"] == []
+
+    replace_response = client.patch(
+        f"/api/v1/admin/tour-offers/{offer.id}/variants",
+        json={"variant_ids": []},
+        headers=auth_header,
+    )
+    assert replace_response.status_code == 403
 
 
 def test_staff_cannot_create_update_or_delete_tour_content(client, staff_user, db_session):

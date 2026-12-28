@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin_only, get_current_admin_or_staff
+from app.api.deps import get_current_admin_only
 from app.core.enums import AccountRole
 from app.core.messages.error import ErrorCode
 from app.db.database import get_db
@@ -95,7 +95,7 @@ async def _promote_temporary_home_page_media(
     summary="Get or initialize the home page draft",
 )
 def get_home_page_draft(
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     draft = HomePageService(db).get_draft(current_user)
@@ -113,7 +113,7 @@ def get_home_page_draft(
 )
 def get_home_page_default(
     response: Response,
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
 ):
     del current_user
     response.headers["Cache-Control"] = "no-store"
@@ -136,7 +136,7 @@ def get_home_page_default(
 )
 async def update_home_page_draft(
     payload: HomePageDraftUpdateRequest,
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     config = _validated_config(payload.config)
@@ -187,7 +187,7 @@ def publish_home_page(
 def list_home_page_versions(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -259,7 +259,7 @@ def restore_home_page_version(
 )
 def create_home_page_preview_token(
     payload: HomePageVersionActionRequest,
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     token = HomePageService(db).create_preview_token(
@@ -279,7 +279,7 @@ def create_home_page_preview_token(
     summary="Get the section type schemas for the page editor",
 )
 def get_home_page_section_types(
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
 ):
     del current_user
     return SuccessResponse(
@@ -299,7 +299,7 @@ async def upload_home_page_media(
     request: Request,
     file: UploadFile = File(...),
     alt_text: str | None = Form(default=None, max_length=500),
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     actor_type = "ADMIN" if current_user.role == AccountRole.ADMIN else "STAFF"
@@ -369,7 +369,7 @@ async def upload_home_page_media(
 def list_home_page_media(
     page: int = Query(1, ge=1),
     page_size: int = Query(30, ge=1, le=100),
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -393,7 +393,7 @@ def list_home_page_media(
 )
 def delete_home_page_media(
     asset_id: UUID,
-    current_user: Account = Depends(get_current_admin_or_staff),
+    current_user: Account = Depends(get_current_admin_only),
     db: Session = Depends(get_db),
 ):
     del current_user

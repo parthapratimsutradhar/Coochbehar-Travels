@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin_only
+from app.api.deps import get_current_admin_only, get_current_admin_or_staff
 from app.core.enums import LeadSource
 from app.db.database import get_db
 from app.models.account import Account
@@ -29,7 +29,7 @@ def list_customers(
     is_active: bool | None = Query(None),
     search: str | None = Query(None),
     source: LeadSource | None = Query(None, description="Filter by customer source"),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -69,7 +69,7 @@ def get_customer(
     ),
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -99,7 +99,7 @@ def get_customer(
 )
 async def create_customer(
     payload: CustomerCreate,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -116,7 +116,7 @@ async def create_customer(
 async def update_customer(
     customer_id: uuid.UUID,
     payload: CustomerUpdate,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
