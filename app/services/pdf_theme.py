@@ -216,7 +216,7 @@ def brand_header(title: str, styles: dict[str, ParagraphStyle]) -> Table:
         [
             [Paragraph(
                 '<font color="#07377E">COOCHBEHAR</font> '
-                '<font color="#F47A14">TRAVEL</font>',
+                '<font color="#F47A14">TRAVELS</font>',
                 styles["brand"],
             )],
             [Paragraph("Your trusted travel partner since 1994.", styles["tagline"])],
@@ -326,7 +326,7 @@ def draw_page_footer(canvas, document) -> None:
     canvas.drawString(
         document.leftMargin,
         7 * mm,
-        "Coochbehar Travels  |  Your trusted travel partner since 1994",
+        "COOCHBEHAR TRAVELS  |  Your trusted travel partner since 1994",
     )
     canvas.drawRightString(A4[0] - document.rightMargin, 7 * mm, f"Page {document.page}")
     canvas.restoreState()

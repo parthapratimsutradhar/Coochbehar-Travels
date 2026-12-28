@@ -10,8 +10,26 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
 
 from app.models.base import BaseEntity
+
+
+class _UUIDListType(TypeDecorator):
+    impl = JSON
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if dialect.name != "sqlite":
+            return value
+        return [str(item) for item in value]
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        return [item if isinstance(item, uuid.UUID) else uuid.UUID(str(item)) for item in value]
 
 
 class Notification(BaseEntity):
@@ -49,7 +67,7 @@ class Notification(BaseEntity):
     )
 
     recipient_ids: Mapped[list[uuid.UUID] | None] = mapped_column(
-        JSON().with_variant(ARRAY(UUID(as_uuid=True)), "postgresql"),
+        _UUIDListType().with_variant(ARRAY(UUID(as_uuid=True)), "postgresql"),
         nullable=True,
     )
 

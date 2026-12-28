@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import settings
+settings.IS_DEVELOPMENT = True
 from app.core.enums import AccountRole
 from app.core.enums import AccountRole, LeadSource
 from app.db.database import get_db
@@ -43,8 +44,9 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_
 
 
 @pytest.fixture(scope="function", autouse=True)
-def setup_database():
+def setup_database(monkeypatch):
     """Create clean database tables for each test."""
+    monkeypatch.setattr(settings, "IS_DEVELOPMENT", True)
     Base.metadata.create_all(bind=test_engine)
     yield
     Base.metadata.drop_all(bind=test_engine)
@@ -565,7 +567,7 @@ def test_5_successful_refresh(client: TestClient, test_user: Account):
     )
     assert login_res.status_code == 200
 
-    refresh_res = client.post("/api/v1/sessions/refresh", cookies=login_res.cookies)
+    refresh_res = client.post("/api/v1/sessions/refresh", cookies=dict(login_res.cookies))
     assert refresh_res.status_code == 200
     data = refresh_res.json()["data"]
     assert "access_token" in data
@@ -582,7 +584,7 @@ def test_6_refresh_token_rotation(client: TestClient, test_user: Account):
     )
     old_cookie_val = login_res.cookies.get(settings.REFRESH_COOKIE_NAME)
 
-    refresh_res = client.post("/api/v1/sessions/refresh", cookies=login_res.cookies)
+    refresh_res = client.post("/api/v1/sessions/refresh", cookies=dict(login_res.cookies))
     assert refresh_res.status_code == 200
     new_cookie_val = refresh_res.cookies.get(settings.REFRESH_COOKIE_NAME)
 
@@ -664,12 +666,12 @@ def test_11_active_user_can_continue_refreshing(client: TestClient, test_user: A
         "/api/v1/admin/auth/otp/verify",
         json={"identifier": test_user.email, "otp": req_res.json()["data"]["dev_otp"]},
     )
-    current_cookies = login_res.cookies
+    current_cookies = dict(login_res.cookies)
 
     for _ in range(5):
         res = client.post("/api/v1/sessions/refresh", cookies=current_cookies)
         assert res.status_code == 200
-        current_cookies = res.cookies
+        current_cookies = dict(res.cookies)
 
 
 def test_12_absolute_expiration_does_not_extend_after_refresh(
@@ -689,7 +691,7 @@ def test_12_absolute_expiration_does_not_extend_after_refresh(
     )
     original_expires_at = initial_session.expires_at
 
-    refresh_res = client.post("/api/v1/sessions/refresh", cookies=login_res.cookies)
+    refresh_res = client.post("/api/v1/sessions/refresh", cookies=dict(login_res.cookies))
     assert refresh_res.status_code == 200
 
     new_session = (
@@ -707,7 +709,7 @@ def test_13_logout(client: TestClient, test_user: Account, db_session):
         "/api/v1/admin/auth/otp/verify",
         json={"identifier": test_user.email, "otp": req_res.json()["data"]["dev_otp"]},
     )
-    cookies = login_res.cookies
+    cookies = dict(login_res.cookies)
 
     logout_res = client.post("/api/v1/sessions/logout", cookies=cookies)
     assert logout_res.status_code == 200
@@ -722,11 +724,11 @@ def test_14_logout_all(client: TestClient, test_user: Account, db_session):
     req1 = client.post("/api/v1/admin/auth/otp/request", json={"identifier": test_user.email})
     log1 = client.post("/api/v1/admin/auth/otp/verify", json={"identifier": test_user.email, "otp": req1.json()["data"]["dev_otp"]})
     token1 = log1.json()["data"]["access_token"]
-    cookies1 = log1.cookies
+    cookies1 = dict(log1.cookies)
 
     req2 = client.post("/api/v1/admin/auth/otp/request", json={"identifier": test_user.email})
     log2 = client.post("/api/v1/admin/auth/otp/verify", json={"identifier": test_user.email, "otp": req2.json()["data"]["dev_otp"]})
-    cookies2 = log2.cookies
+    cookies2 = dict(log2.cookies)
 
     logout_all_res = client.post("/api/v1/sessions/logout-all", headers={"Authorization": f"Bearer {token1}"})
     assert logout_all_res.status_code == 200
@@ -795,7 +797,7 @@ def test_17_refresh_token_reuse_replay_handling(client: TestClient, test_user: A
 
     ref1 = client.post("/api/v1/sessions/refresh", cookies=old_cookies)
     assert ref1.status_code == 200
-    valid_cookies = ref1.cookies
+    valid_cookies = dict(ref1.cookies)
 
     replay_res = client.post("/api/v1/sessions/refresh", cookies=old_cookies)
     assert replay_res.status_code == 401

@@ -521,6 +521,16 @@ def test_public_and_customer_rankings_use_latest_balances_without_private_data(d
     )
     try:
         with TestClient(app) as client:
+            leaderboard_enable = client.put(
+                "/api/v1/admin/points/leaderboard/config",
+                headers={"Authorization": f"Bearer {admin_token}"},
+                json={
+                    "enabled": True,
+                    "start_date": None,
+                    "end_date": None,
+                },
+            )
+            assert leaderboard_enable.status_code == 200
             public_response = client.get("/api/v1/public/ranking")
             public_page_two_response = client.get("/api/v1/public/ranking?page=2")
             customer_response = client.get(

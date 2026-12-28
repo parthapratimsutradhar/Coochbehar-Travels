@@ -331,7 +331,7 @@ def _validate_pdf(path: Path) -> None:
 
 
 def _connect_to_clamd(timeout: float) -> socket.socket:
-    if settings.CDN_ANTIVIRUS_SOCKET:
+    if settings.CDN_ANTIVIRUS_SOCKET and hasattr(socket, "AF_UNIX"):
         if not hasattr(socket, "AF_UNIX"):
             raise OSError("Unix-domain sockets are unavailable on this platform")
         scanner = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

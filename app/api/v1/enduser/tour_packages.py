@@ -5,7 +5,7 @@ retrieval. These endpoints are read-only and do not require
 authentication.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.enums import TourType
@@ -17,6 +17,7 @@ from app.schemas.tour_package import (
     TourPackageFilterParams,
     TourPackageListItem,
     TourPackageSelectionItem,
+    TourPackageSelectionVariant,
     TourPackageVariantDetailPayload,
     TourPackageVariantListItem,
     TourDetailPayload,
@@ -70,6 +71,51 @@ def list_tour_packages(
 
 
 @router.get(
+    "/select",
+    response_model=SuccessResponse[list[TourPackageSelectionItem]],
+    summary="List tour packages for selection",
+)
+def list_tour_packages_for_selection(
+    search: str | None = Query(None),
+    db: Session = Depends(get_db),
+) -> SuccessResponse[list[TourPackageSelectionItem]]:
+    return SuccessResponse(
+        message="Tour packages fetched successfully",
+        data=TourPackageService(db).list_packages_for_selection(search=search),
+    )
+
+
+@router.get(
+    "/select/{tour_slug}",
+    response_model=SuccessResponse[TourPackageSelectionItem],
+    summary="Get one tour package for selection",
+)
+def get_tour_package_for_selection(
+    tour_slug: str,
+    db: Session = Depends(get_db),
+) -> SuccessResponse[TourPackageSelectionItem]:
+    return SuccessResponse(
+        message="Tour package fetched successfully",
+        data=TourPackageService(db).get_package_for_selection(tour_slug),
+    )
+
+
+@router.get(
+    "/{tour_slug}",
+    response_model=SuccessResponse[TourPackageDetailResponse],
+    summary="Get tour package details",
+)
+def get_tour_package_details(
+    tour_slug: str,
+    db: Session = Depends(get_db),
+) -> SuccessResponse[TourPackageDetailResponse]:
+    return SuccessResponse(
+        message="Tour details fetched successfully",
+        data=TourPackageService(db).get_package_by_slug(tour_slug),
+    )
+
+
+@router.get(
     "/{tour_slug}/variants",
     response_model=PaginatedResponse[TourPackageVariantListItem],
     summary="List variants for a tour package",
@@ -84,6 +130,35 @@ def list_tour_package_variants(
         package_slug=tour_slug,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get(
+    "/{tour_slug}/variants/{variant_slug}",
+    response_model=SuccessResponse[dict],
+    summary="Get a tour variant",
+)
+def get_tour_package_variant(
+    tour_slug: str,
+    variant_slug: str,
+    db: Session = Depends(get_db),
+) -> SuccessResponse[dict]:
+    service = TourPackageService(db)
+    variant = service.repo.get_variant_detail_by_slug(tour_slug, variant_slug)
+    if variant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tour variant not found")
+    package = service.repo.get_by_slug(tour_slug, active_only=True)
+    other_variants = [
+        service._summarize_variant(item)
+        for item in (package.variants if package else [])
+        if item.is_active and item.id != variant.id
+    ]
+    return SuccessResponse(
+        message="Tour variant fetched successfully",
+        data={
+            "variant": service._summarize_variant(variant),
+            "other_variants": other_variants,
+        },
     )
 
 

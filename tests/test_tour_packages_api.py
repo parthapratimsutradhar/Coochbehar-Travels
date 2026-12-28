@@ -197,6 +197,13 @@ def test_tour_package_endpoints_return_default_variant_data():
         .filter_by(slug="honeymoon-summer")
         .one()
     )
+    current_default_variant = (
+        session.query(TourVariant)
+        .filter_by(slug="family-summer")
+        .one()
+    )
+    current_default_variant.is_default = False
+    session.flush()
     second_default_variant.is_default = True
     session.commit()
 
@@ -211,6 +218,8 @@ def test_tour_package_endpoints_return_default_variant_data():
     assert duplicate_default_body["pagination"]["total_items"] == 1
 
     second_default_variant.is_default = False
+    session.flush()
+    current_default_variant.is_default = True
     session.commit()
 
     selector_destination = Destination(

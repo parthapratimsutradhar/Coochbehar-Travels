@@ -510,6 +510,7 @@ class FinancialTransactionService:
         if transaction.booking_id is not None and next_payment_amount:
             booking_ids_to_reconcile.add(transaction.booking_id)
         if booking_ids_to_reconcile:
+            self.db.flush()
             self.reconcile_booking_financials(booking_ids_to_reconcile)
 
         metadata = dict(transaction.metadata_ or {})
@@ -533,6 +534,7 @@ class FinancialTransactionService:
         payment_amount = self._booking_payment_amount(transaction)
         transaction.status = FinancialTransactionStatus.CANCELLED
         if transaction.booking_id is not None and payment_amount:
+            self.db.flush()
             self.reconcile_booking_financials({transaction.booking_id})
         self.db.commit()
 

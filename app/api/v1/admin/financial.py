@@ -21,6 +21,7 @@ from app.schemas.financial_transaction import (
     FinancialTransactionUpdate,
     financial_transaction_response,
 )
+from app.schemas.base import SchemaBase
 from app.schemas.pagination import PaginatedResponse, PaginationMeta
 from app.schemas.response import ActionResponse, ErrorResponse, SuccessResponse
 from app.services.financial_reporting_service import FinancialReportingService
@@ -30,6 +31,73 @@ router = APIRouter(
     prefix="/admin/financial",
     tags=["Admin - Financial"],
 )
+
+
+class ExpenseCreate(SchemaBase):
+    expense_category: str
+    amount: Decimal
+    payment_method: str | None = None
+    description: str | None = None
+
+
+expenses_router = APIRouter(
+    prefix="/admin/expenses",
+    tags=["Admin - Expenses"],
+)
+
+
+@expenses_router.post(
+    "",
+    response_model=SuccessResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_expense_alias(
+    payload: ExpenseCreate,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+):
+    transaction_payload = FinancialTransactionCreate(
+        transaction_type="EXPENSE",
+        category=payload.expense_category,
+        amount=payload.amount,
+        payment_method=payload.payment_method,
+        description=payload.description,
+    )
+    transaction = FinancialTransactionService(db).create_transaction(transaction_payload, current_user)
+    return SuccessResponse(
+        message="Expense created successfully",
+        data=financial_transaction_response(transaction),
+    )
+
+
+@expenses_router.get(
+    "",
+    response_model=PaginatedResponse,
+)
+def list_expense_alias(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+):
+    del current_user
+    result = FinancialTransactionService(db).list_transactions(
+        transaction_type="EXPENSE",
+        page=page,
+        page_size=page_size,
+    )
+    return PaginatedResponse(
+        message="Expenses fetched successfully",
+        data=[financial_transaction_response(item) for item in result["items"]],
+        pagination=PaginationMeta(
+            current_page=result["page"],
+            page_size=result["page_size"],
+            total_items=result["total_items"],
+            total_pages=result["total_pages"],
+            has_next=result["page"] < result["total_pages"],
+            has_previous=result["page"] > 1,
+        ),
+    )
 
 
 @router.post(

@@ -96,6 +96,19 @@ def validate_home_page_config(value: Any) -> "HomePageConfig":
         if duplicate_details:
             raise HomePageConfigValidationError(duplicate_details)
 
+    if isinstance(value, dict) and isinstance(value.get("heroImages"), dict):
+        hero_errors = []
+        for field_name in ("tours", "destinations", "contact", "wishlist", "referrals", "invite", "leaderboard"):
+            field_value = value["heroImages"].get(field_name)
+            if field_value in (None, ""):
+                continue
+            try:
+                validate_url(field_value)
+            except ValueError as exc:
+                hero_errors.append({"field": f"heroImages.{field_name}", "message": str(exc)})
+        if hero_errors:
+            raise HomePageConfigValidationError(hero_errors)
+
     try:
         return HomePageConfig.model_validate(value)
     except ValidationError as error:
@@ -109,9 +122,16 @@ def validate_home_page_config(value: Any) -> "HomePageConfig":
                 and path[2] in HOME_PAGE_SECTION_TYPE_NAMES
             ):
                 path.pop(2)
+            field_path = ".".join(str(part) for part in path) or "config"
+            if path and path[0] == "heroImages":
+                field_path = "heroImages" + ("." + ".".join(str(part) for part in path[1:]) if len(path) > 1 else "")
+            if path and path[0] == "hero_images":
+                field_path = "heroImages" + ("." + ".".join(str(part) for part in path[1:]) if len(path) > 1 else "")
+            if field_path.startswith("heroImages.") and len(path) == 1:
+                field_path = "heroImages"
             details.append(
                 {
-                    "field": ".".join(str(part) for part in path) or "config",
+                    "field": field_path,
                     "message": item.get("msg", "Invalid input"),
                 }
             )

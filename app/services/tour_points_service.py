@@ -197,12 +197,14 @@ class TourPointsService:
                 "updated_by_account_id": None,
             }
         range_start, range_end = self._get_configured_bounds(configuration)
-        is_visible = bool(
-            configuration.enabled
-            and range_start is not None
-            and range_end is not None
-            and range_start <= datetime.now(ZoneInfo(settings.CLEANUP_TIMEZONE)) < range_end
-        )
+        if not configuration.enabled:
+            is_visible = False
+        elif range_start is None or range_end is None:
+            is_visible = True
+        else:
+            is_visible = bool(
+                range_start <= datetime.now(ZoneInfo(settings.CLEANUP_TIMEZONE)) < range_end
+            )
         return {
             "enabled": configuration.enabled,
             "start_date": configuration.start_date,
@@ -217,12 +219,12 @@ class TourPointsService:
         self,
         *,
         enabled: bool,
-        start_date: date,
-        end_date: date,
+        start_date: date | None,
+        end_date: date | None,
         event_name: str | None,
         updated_by_account_id: uuid.UUID,
     ) -> dict:
-        if end_date < start_date:
+        if start_date is not None and end_date is not None and end_date < start_date:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="End date must be on or after start date",

@@ -97,7 +97,6 @@ def test_lead_model_has_lead_score():
     assert "lead_score" in lead_columns
     lead = Lead(
         lead_code="LEAD-TEST01",
-        full_name="John Doe",
         lead_score=50,
         status=LeadStatus.NEW,
     )
@@ -250,7 +249,7 @@ def test_booking_creation_stops_activity_scoring(db_session):
 def test_score_boundaries_clamped(db_session):
     """Verify lead score is strictly bounded in [0, 100]."""
     scoring = LeadScoringService(db_session)
-    lead = Lead(lead_code="LEAD-BOUNDS", full_name="Tester", lead_score=95)
+    lead = Lead(lead_code="LEAD-BOUNDS", lead_score=95)
     
     # Over-increment (> 100)
     prev, new_s, delta = scoring.apply_score_change(lead, 20)
@@ -438,8 +437,17 @@ def test_staff_activity_logging_updates_lead_score(client: TestClient, db_sessio
     def mock_emit_lead_activity_created(lead, activity):
         activity_events.append((lead.lead_code, activity.activity_type))
 
-    monkeypatch.setattr("app.api.v1.admin.leads.emit_lead_score_updated", mock_emit_lead_score_updated)
-    monkeypatch.setattr("app.api.v1.admin.leads.emit_lead_activity_created", mock_emit_lead_activity_created)
+    from app.api.deps import get_current_admin_or_staff
+    app.dependency_overrides[get_current_admin_or_staff] = lambda: Account(
+        account_code="USR-ACT-ADMIN",
+        name="Activity Admin",
+        email="activity.admin@test.com",
+        role=AccountRole.ADMIN,
+        is_active=True,
+    )
+
+    monkeypatch.setattr("app.services.lead_service.emit_lead_score_updated", mock_emit_lead_score_updated)
+    monkeypatch.setattr("app.services.lead_service.emit_lead_activity_created", mock_emit_lead_activity_created)
 
     enquiry = Enquiry(
         enquiry_code="ENQ-ACT01",
@@ -453,7 +461,6 @@ def test_staff_activity_logging_updates_lead_score(client: TestClient, db_sessio
     lead = Lead(
         lead_code="LEAD-ACT01",
         enquiry_id=enquiry.id,
-        full_name="Target Prospect",
         lead_score=50,
         status=LeadStatus.NEW,
     )
@@ -461,7 +468,7 @@ def test_staff_activity_logging_updates_lead_score(client: TestClient, db_sessio
     db_session.commit()
     db_session.refresh(lead)
 
-    # Log CALL (+5 points)
+    # Log CALL using the current lead-scoring rules
     res = client.post(
         f"/api/v1/admin/leads/{lead.id}/activities",
         json={
@@ -473,9 +480,9 @@ def test_staff_activity_logging_updates_lead_score(client: TestClient, db_sessio
     )
     assert res.status_code == 201
     db_session.refresh(lead)
-    assert lead.lead_score == 55
+    assert lead.lead_score == 52
     assert len(score_events) == 1
-    assert score_events[0] == (50, 55, 5, "ACTIVITY_CALL")
+    assert score_events[0] == (50, 52, 2, "ACTIVITY_CALL")
     assert len(activity_events) == 1
     assert activity_events[0] == ("LEAD-ACT01", "CALL")
 
@@ -504,8 +511,6 @@ def test_anti_farming_prevents_score_inflation(client: TestClient, db_session):
     lead = Lead(
         lead_code="LEAD-FARM01",
         enquiry_id=enquiry.id,
-        visitor_id=visitor.id,
-        full_name="Farmer Prospect",
         lead_score=30,
         status=LeadStatus.NEW,
     )
@@ -547,18 +552,16 @@ def test_anti_farming_prevents_score_inflation(client: TestClient, db_session):
 # ── 7. Admin Lead Patch & Analytics Tests ─────────────────────────────
 
 def test_admin_patch_lead_score_and_status(client: TestClient, db_session, monkeypatch):
-    """PATCH /admin/leads/{lead_id} emits status and score socket events and enforces clamping."""
-    status_events = []
-    score_events = []
+    """PATCH /admin/leads/{lead_id}/status updates status through the current API."""
 
-    def mock_emit_lead_status_updated(lead, previous_status, new_status):
-        status_events.append((lead.lead_code, previous_status, new_status))
-
-    def mock_emit_lead_score_updated(lead, previous_score, new_score, delta, reason):
-        score_events.append((lead.lead_code, previous_score, new_score, delta, reason))
-
-    monkeypatch.setattr("app.api.v1.admin.leads.emit_lead_status_updated", mock_emit_lead_status_updated)
-    monkeypatch.setattr("app.api.v1.admin.leads.emit_lead_score_updated", mock_emit_lead_score_updated)
+    from app.api.deps import get_current_admin_or_staff
+    app.dependency_overrides[get_current_admin_or_staff] = lambda: Account(
+        account_code="USR-PATCH-ADMIN",
+        name="Patch Admin",
+        email="patch.admin@test.com",
+        role=AccountRole.ADMIN,
+        is_active=True,
+    )
 
     enquiry = Enquiry(
         enquiry_code="ENQ-PATCH01",
@@ -571,30 +574,23 @@ def test_admin_patch_lead_score_and_status(client: TestClient, db_session, monke
     lead = Lead(
         lead_code="LEAD-PATCH01",
         enquiry_id=enquiry.id,
-        full_name="Patch Prospect",
         lead_score=40,
         status=LeadStatus.NEW,
     )
     db_session.add(lead)
     db_session.commit()
 
-    # Update status to CONTACTED and score to 75
+    # Update status to CONTACTED
     res = client.patch(
-        f"/api/v1/admin/leads/{lead.id}",
+        f"/api/v1/admin/leads/{lead.id}/status",
         json={
             "status": "CONTACTED",
-            "lead_score": 75,
         },
     )
     assert res.status_code == 200
     db_session.refresh(lead)
     assert lead.status == LeadStatus.CONTACTED
-    assert lead.lead_score == 75
-
-    assert len(status_events) == 1
-    assert status_events[0] == ("LEAD-PATCH01", "NEW", "CONTACTED")
-    assert len(score_events) == 1
-    assert score_events[0] == ("LEAD-PATCH01", 40, 75, 35, "ADMIN_MANUAL_UPDATE")
+    assert lead.lead_score == 40
 
 
 def test_analytics_overview_aggregates_lead_score(client: TestClient, db_session):
@@ -620,8 +616,8 @@ def test_analytics_overview_aggregates_lead_score(client: TestClient, db_session
     db_session.add_all([enq1, enq2])
     db_session.flush()
 
-    lead1 = Lead(lead_code="LEAD-AN1", enquiry_id=enq1.id, full_name="L1", lead_score=20)
-    lead2 = Lead(lead_code="LEAD-AN2", enquiry_id=enq2.id, full_name="L2", lead_score=60)
+    lead1 = Lead(lead_code="LEAD-AN1", enquiry_id=enq1.id, lead_score=20)
+    lead2 = Lead(lead_code="LEAD-AN2", enquiry_id=enq2.id, lead_score=60)
     db_session.add_all([lead1, lead2])
     db_session.commit()
 

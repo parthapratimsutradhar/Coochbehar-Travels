@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.enums import TourType, AccountRole, OfferDiscountType, OfferStatus
 from app.db.database import get_db
-from app.main import app
+from app.main import fastapi_app as app
 from app.models.base import Base
 from app.models.destination import Destination
 from app.models.tour_package import TourPackage
