@@ -15,6 +15,8 @@ from app.schemas.response import ActionResponse, ErrorResponse, SuccessResponse
 from app.schemas.tour_points import (
     AdminTourPointTransactionResponse,
     AdminUserRankingItem,
+    LeaderboardConfigurationResponse,
+    LeaderboardConfigurationUpdate,
     TourPointConfigurationHistoryResponse,
     TourPointConfigurationResponse,
     TourPointConfigurationUpdate,
@@ -45,6 +47,37 @@ def get_point_configurations(
         message="Tour point configurations fetched successfully",
         data=[TourPointConfigurationResponse.model_validate(item) for item in TourPointsService(db).get_configurations()],
     )
+
+
+@router.get(
+    "/leaderboard/config",
+    response_model=LeaderboardConfigurationResponse,
+)
+def get_leaderboard_configuration(
+    _: Account = Depends(get_current_admin_only),
+    db: Session = Depends(get_db),
+):
+    return LeaderboardConfigurationResponse(**TourPointsService(db).get_leaderboard_configuration())
+
+
+@router.put(
+    "/leaderboard/config",
+    response_model=LeaderboardConfigurationResponse,
+)
+def update_leaderboard_configuration(
+    payload: LeaderboardConfigurationUpdate,
+    current_admin: Account = Depends(get_current_admin_only),
+    db: Session = Depends(get_db),
+):
+    configuration = TourPointsService(db).update_leaderboard_configuration(
+        enabled=payload.enabled,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        event_name=payload.event_name,
+        updated_by_account_id=current_admin.id,
+    )
+    db.commit()
+    return LeaderboardConfigurationResponse(**configuration)
 
 
 @router.get(

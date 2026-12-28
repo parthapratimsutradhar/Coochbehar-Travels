@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_HALF_UP
 import uuid
 
@@ -14,6 +15,7 @@ from app.models.tour_point_configuration import TourPointConfiguration
 from app.models.tour_point_configuration_history import TourPointConfigurationHistory
 from app.models.tour_point_transaction import TourPointTransaction
 from app.repository.tour_points_repo import TourPointsRepository
+from app.core.config import settings
 
 
 POINT_QUANTUM = Decimal("0.0001")
@@ -165,14 +167,109 @@ class TourPointsService:
     def list_transactions(self, **filters):
         return self.repo.list_transactions(**filters)
 
-    def list_rankings(self, *, page: int, page_size: int, include_spend: bool = False):
-        return self.repo.ranked_accounts(page=page, page_size=page_size, include_spend=include_spend)
+    def list_rankings(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        include_spend: bool = False,
+        enforce_visibility: bool = False,
+    ):
+        range_start, range_end = self.get_active_ranking_range(use_visibility=enforce_visibility)
+        return self.repo.ranked_accounts(
+            page=page,
+            page_size=page_size,
+            include_spend=include_spend,
+            range_start=range_start,
+            range_end=range_end,
+        )
+
+    def get_leaderboard_configuration(self) -> dict:
+        configuration = self.repo.get_leaderboard_configuration()
+        if configuration is None:
+            return {
+                "enabled": False,
+                "start_date": None,
+                "end_date": None,
+                "event_name": None,
+                "is_visible": True,
+                "updated_at": None,
+                "updated_by_account_id": None,
+            }
+        range_start, range_end = self._get_configured_bounds(configuration)
+        is_visible = bool(
+            configuration.enabled
+            and range_start is not None
+            and range_end is not None
+            and range_start <= datetime.now(ZoneInfo(settings.CLEANUP_TIMEZONE)) < range_end
+        )
+        return {
+            "enabled": configuration.enabled,
+            "start_date": configuration.start_date,
+            "end_date": configuration.end_date,
+            "event_name": configuration.event_name,
+            "is_visible": is_visible,
+            "updated_at": configuration.updated_at,
+            "updated_by_account_id": configuration.updated_by_account_id,
+        }
+
+    def update_leaderboard_configuration(
+        self,
+        *,
+        enabled: bool,
+        start_date: date,
+        end_date: date,
+        event_name: str | None,
+        updated_by_account_id: uuid.UUID,
+    ) -> dict:
+        if end_date < start_date:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="End date must be on or after start date",
+            )
+        configuration = self.repo.get_or_create_leaderboard_configuration()
+        configuration.enabled = enabled
+        configuration.start_date = start_date
+        configuration.end_date = end_date
+        configuration.event_name = event_name.strip() if event_name and event_name.strip() else None
+        configuration.updated_by_account_id = updated_by_account_id
+        self.db.flush()
+        return self.get_leaderboard_configuration()
+
+    def get_active_ranking_range(self, *, use_visibility: bool) -> tuple[datetime | None, datetime | None]:
+        configuration = self.repo.get_leaderboard_configuration()
+        if configuration is None:
+            return None, None
+        if use_visibility and not self.get_leaderboard_configuration()["is_visible"]:
+            return None, None
+        start, end = self._get_configured_bounds(configuration)
+        if start is None or end is None:
+            return None, None
+        return start, end
+
+    @staticmethod
+    def _get_configured_bounds(configuration) -> tuple[datetime | None, datetime | None]:
+        if configuration.start_date is None or configuration.end_date is None:
+            return None, None
+        timezone = ZoneInfo(settings.CLEANUP_TIMEZONE)
+        start = datetime.combine(configuration.start_date, datetime.min.time(), tzinfo=timezone)
+        end = datetime.combine(configuration.end_date + timedelta(days=1), datetime.min.time(), tzinfo=timezone)
+        return start, end
 
     def get_customer_ranking(self, customer_id: uuid.UUID) -> dict:
-        current = self.repo.rank_for_account(customer_id)
+        range_start, range_end = self.get_active_ranking_range(use_visibility=True)
+        current = self.repo.rank_for_account(
+            customer_id,
+            range_start=range_start,
+            range_end=range_end,
+        )
         if current is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer ranking not found.")
-        peers = self.repo.nearby_ranked_accounts(current.rank)
+        peers = self.repo.nearby_ranked_accounts(
+            current.rank,
+            range_start=range_start,
+            range_end=range_end,
+        )
         return {"current": current, "peers": peers}
 
     def get_customer_rank_position(
@@ -180,7 +277,14 @@ class TourPointsService:
         customer_id: uuid.UUID,
         page_size: int = DEFAULT_RANKING_PAGE_SIZE,
     ) -> dict:
-        current = self.repo.rank_for_account(customer_id)
+        range_start, range_end = self.get_active_ranking_range(use_visibility=True)
+        if self.get_leaderboard_configuration()["is_visible"] is False:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leaderboard is not currently visible.")
+        current = self.repo.rank_for_account(
+            customer_id,
+            range_start=range_start,
+            range_end=range_end,
+        )
         if current is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer ranking not found.")
         return {

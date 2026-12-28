@@ -4,11 +4,22 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.schemas.pagination import PaginatedResponse, PaginationMeta
 from app.schemas.response import ErrorResponse
-from app.schemas.tour_points import PublicUserRankingItem
+from app.schemas.tour_points import (
+    LeaderboardConfigurationResponse,
+    PublicUserRankingItem,
+)
 from app.services.tour_points_service import DEFAULT_RANKING_PAGE_SIZE, TourPointsService
 from app.utils.cdn_urls import cdn_url_for_value
 
 router = APIRouter(prefix="/public/ranking", tags=["Public - User Ranking"])
+
+
+@router.get(
+    "/configuration",
+    response_model=LeaderboardConfigurationResponse,
+)
+def get_public_leaderboard_configuration(db: Session = Depends(get_db)):
+    return LeaderboardConfigurationResponse(**TourPointsService(db).get_leaderboard_configuration())
 
 
 @router.get(
@@ -26,7 +37,16 @@ def list_public_ranking(
     page_size: int = Query(DEFAULT_RANKING_PAGE_SIZE, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    rows, total = TourPointsService(db).list_rankings(page=page, page_size=page_size)
+    service = TourPointsService(db)
+    configuration = service.get_leaderboard_configuration()
+    if not configuration["is_visible"]:
+        rows, total = [], 0
+    else:
+        rows, total = service.list_rankings(
+            page=page,
+            page_size=page_size,
+            enforce_visibility=False,
+        )
     total_pages = (total + page_size - 1) // page_size if total else 0
     return PaginatedResponse(
         message="User ranking fetched successfully",

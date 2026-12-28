@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.enums import PointTransactionType, TourType
 from app.schemas.base import SchemaBase
@@ -17,6 +17,31 @@ class TourPointConfigurationUpdate(SchemaBase):
         description="INR value required to earn one point. For example, 10000 means ₹10,000 per point.",
         examples=[10000.00],
     )
+
+
+class LeaderboardConfigurationUpdate(SchemaBase):
+    enabled: bool
+    start_date: date
+    end_date: date
+    event_name: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_date_range(self):
+        if self.end_date < self.start_date:
+            raise ValueError("End date must be on or after start date")
+        return self
+
+
+class LeaderboardConfigurationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    enabled: bool
+    start_date: date | None = None
+    end_date: date | None = None
+    event_name: str | None = None
+    is_visible: bool
+    updated_at: datetime | None = None
+    updated_by_account_id: uuid.UUID | None = None
 
 
 class TourPointConfigurationResponse(BaseModel):

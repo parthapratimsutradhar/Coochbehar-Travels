@@ -24,11 +24,23 @@ from app.models.tour_package import TourPackage
 from app.models.tour_point_configuration import TourPointConfiguration
 from app.models.tour_point_configuration_history import TourPointConfigurationHistory
 from app.models.tour_point_transaction import TourPointTransaction
+from app.models.leaderboard_configuration import LeaderboardConfiguration
 
 
 class TourPointsRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    def get_leaderboard_configuration(self) -> LeaderboardConfiguration | None:
+        return self.db.execute(select(LeaderboardConfiguration).limit(1)).scalar_one_or_none()
+
+    def get_or_create_leaderboard_configuration(self) -> LeaderboardConfiguration:
+        configuration = self.get_leaderboard_configuration()
+        if configuration is None:
+            configuration = LeaderboardConfiguration(enabled=False)
+            self.db.add(configuration)
+            self.db.flush()
+        return configuration
 
     def get_configuration(self, tour_type: TourType, *, for_update: bool = False) -> TourPointConfiguration | None:
         stmt = select(TourPointConfiguration).where(TourPointConfiguration.tour_type == tour_type)
@@ -113,28 +125,53 @@ class TourPointsRepository:
         ).unique().scalars().all()
         return list(items), total
 
-    def ranked_accounts(self, *, page: int, page_size: int, include_spend: bool = False):
-        ranked_query = self._ranked_accounts_query()
+    def ranked_accounts(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        include_spend: bool = False,
+        range_start: datetime | None = None,
+        range_end: datetime | None = None,
+    ):
+        ranked_query = self._ranked_accounts_query(range_start=range_start, range_end=range_end)
         if include_spend:
             ranked_query = ranked_query.add_columns(self._customer_spend_expression().label("money_spends"))
         ranked = ranked_query.subquery()
         rows = self.db.execute(
             select(ranked).order_by(ranked.c.rank).offset((page - 1) * page_size).limit(page_size)
         ).all()
-        total = self.db.execute(
-            select(func.count()).select_from(Account).where(
-                Account.role == AccountRole.CUSTOMER,
-                Account.is_active.is_(True),
-            )
-        ).scalar_one()
+        if range_start is not None and range_end is not None:
+            ranked = ranked_query.subquery()
+            total = self.db.execute(select(func.count()).select_from(ranked)).scalar_one()
+        else:
+            total = self.db.execute(
+                select(func.count()).select_from(Account).where(
+                    Account.role == AccountRole.CUSTOMER,
+                    Account.is_active.is_(True),
+                )
+            ).scalar_one()
         return rows, total
 
-    def rank_for_account(self, account_id: uuid.UUID):
-        ranked = self._ranked_accounts_query().subquery()
+    def rank_for_account(
+        self,
+        account_id: uuid.UUID,
+        *,
+        range_start: datetime | None = None,
+        range_end: datetime | None = None,
+    ):
+        ranked = self._ranked_accounts_query(range_start=range_start, range_end=range_end).subquery()
         return self.db.execute(select(ranked).where(ranked.c.account_id == account_id)).one_or_none()
 
-    def nearby_ranked_accounts(self, rank: int, *, radius: int = 2):
-        ranked = self._ranked_accounts_query().subquery()
+    def nearby_ranked_accounts(
+        self,
+        rank: int,
+        *,
+        radius: int = 2,
+        range_start: datetime | None = None,
+        range_end: datetime | None = None,
+    ):
+        ranked = self._ranked_accounts_query(range_start=range_start, range_end=range_end).subquery()
         return self.db.execute(
             select(ranked)
             .where(ranked.c.rank.between(max(1, rank - radius), rank + radius))
@@ -142,7 +179,39 @@ class TourPointsRepository:
         ).all()
 
     @staticmethod
-    def _ranked_accounts_query():
+    def _ranked_accounts_query(
+        *,
+        range_start: datetime | None = None,
+        range_end: datetime | None = None,
+    ):
+        if range_start is not None and range_end is not None:
+            period_points = (
+                select(
+                    TourPointTransaction.account_id.label("account_id"),
+                    func.coalesce(func.sum(TourPointTransaction.points), 0).label("points"),
+                )
+                .where(
+                    TourPointTransaction.created_at >= range_start,
+                    TourPointTransaction.created_at < range_end,
+                )
+                .group_by(TourPointTransaction.account_id)
+                .subquery()
+            )
+            return select(
+                Account.id.label("account_id"),
+                Account.name.label("name"),
+                Account.profile_pic.label("profile_pic"),
+                Account.created_at.label("customer_joined_at"),
+                Account.account_code.label("account_code"),
+                period_points.c.points.label("points"),
+                func.row_number().over(
+                    order_by=(period_points.c.points.desc(), Account.id.asc())
+                ).label("rank"),
+            ).join(period_points, period_points.c.account_id == Account.id).where(
+                Account.role == AccountRole.CUSTOMER,
+                Account.is_active.is_(True),
+            )
+
         return select(
             Account.id.label("account_id"),
             Account.name.label("name"),

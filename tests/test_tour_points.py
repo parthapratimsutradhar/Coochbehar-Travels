@@ -1,5 +1,5 @@
 from decimal import Decimal
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import uuid
 
 import app.models
@@ -33,6 +33,7 @@ from app.models.enquiry import Enquiry
 from app.models.financial_account import FinancialAccount
 from app.models.financial_transaction import FinancialTransaction
 from app.models.financial_transaction_entry import FinancialTransactionEntry
+from app.models.leaderboard_configuration import LeaderboardConfiguration
 from app.models.quotation import Quotation
 from app.models.tour_package import TourPackage
 from app.models.tour_departure import TourDeparture
@@ -721,3 +722,83 @@ def test_public_and_customer_rankings_use_latest_balances_without_private_data(d
         admin_schemas["AdminTourPointTransactionResponse"]["properties"]
     )
     assert {"success", "message", "error"}.issubset(admin_schemas["ErrorResponse"]["properties"])
+
+
+def test_leaderboard_configuration_controls_period_rankings(db):
+    today = date.today()
+    customer_one = make_account(db, role=AccountRole.CUSTOMER, code="C-EVENT-1", name="Event One")
+    customer_two = make_account(db, role=AccountRole.CUSTOMER, code="C-EVENT-2", name="Event Two")
+    customer_outside = make_account(db, role=AccountRole.CUSTOMER, code="C-EVENT-3", name="Outside")
+    customer_one.points_balance = Decimal("100.0000")
+    customer_two.points_balance = Decimal("50.0000")
+    customer_outside.points_balance = Decimal("999.0000")
+
+    db.add(LeaderboardConfiguration(
+        enabled=True,
+        start_date=today - timedelta(days=1),
+        end_date=today + timedelta(days=1),
+        event_name="Special Customer Rewards",
+    ))
+    db.add_all([
+        TourPointTransaction(
+            account_id=customer_one.id,
+            transaction_type=PointTransactionType.MANUAL_ADJUSTMENT,
+            points=Decimal("7.0000"),
+            balance_before=Decimal("93.0000"),
+            balance_after=Decimal("100.0000"),
+            reason="Inside event",
+            created_at=datetime.combine(today, time(hour=12), tzinfo=timezone.utc),
+        ),
+        TourPointTransaction(
+            account_id=customer_two.id,
+            transaction_type=PointTransactionType.MANUAL_ADJUSTMENT,
+            points=Decimal("3.0000"),
+            balance_before=Decimal("47.0000"),
+            balance_after=Decimal("50.0000"),
+            reason="Inside event",
+            created_at=datetime.combine(today, time(hour=12), tzinfo=timezone.utc),
+        ),
+        TourPointTransaction(
+            account_id=customer_outside.id,
+            transaction_type=PointTransactionType.MANUAL_ADJUSTMENT,
+            points=Decimal("999.0000"),
+            balance_before=Decimal("0.0000"),
+            balance_after=Decimal("999.0000"),
+            reason="Outside event",
+            created_at=datetime.combine(today - timedelta(days=30), time(hour=12), tzinfo=timezone.utc),
+        ),
+    ])
+    db.commit()
+
+    def override_get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            public_config = client.get("/api/v1/public/ranking/configuration")
+            public_ranking = client.get("/api/v1/public/ranking")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert public_config.status_code == 200
+    assert public_config.json()["is_visible"] is True
+    assert public_config.json()["event_name"] == "Special Customer Rewards"
+    assert public_ranking.status_code == 200
+    rows = public_ranking.json()["data"]
+    assert [row["customer_name"] for row in rows] == ["Event One", "Event Two"]
+    assert [row["point_balance"] for row in rows] == ["7.0000", "3.0000"]
+
+    configuration = db.execute(select(LeaderboardConfiguration)).scalar_one()
+    configuration.enabled = False
+    db.commit()
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            disabled_config = client.get("/api/v1/public/ranking/configuration")
+            disabled_ranking = client.get("/api/v1/public/ranking")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert disabled_config.json()["is_visible"] is False
+    assert disabled_ranking.json()["data"] == []
