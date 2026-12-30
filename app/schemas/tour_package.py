@@ -195,6 +195,7 @@ class TourSeasonResponse(SchemaBase):
     selling_price: float | None = None
     pricing_basis: str = "Per person"
     occupancy_type: str = "Twin sharing"
+    person_pricing: list[dict[str, Any]] = Field(default_factory=list)
     seats: int | None = None
     availability: str = Field("AVAILABLE", description="Availability status")
     is_active: bool = True
@@ -233,6 +234,7 @@ class TourPackageVariantDetailResponse(SchemaBase):
     selling_price: float | None = None
     pricing_basis: str = "Per person"
     occupancy_type: str = "Twin sharing"
+    person_pricing: list[dict[str, Any]] = Field(default_factory=list)
     currency: str = "INR"
     seats: int | None = None
     availability: str = Field("AVAILABLE", description="Availability status")
@@ -296,6 +298,7 @@ class TourPackageVariantListItem(SchemaBase):
     selling_price: float
     pricing_basis: str = "Per person"
     occupancy_type: str = "Twin sharing"
+    person_pricing: list[dict[str, Any]] = Field(default_factory=list)
     badge: str | None = None
     is_default: bool
 

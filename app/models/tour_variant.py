@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, Numeric, String, text
+from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, JSON, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import ActiveEntity
 from decimal import Decimal
@@ -85,6 +85,13 @@ class TourVariant(ActiveEntity):
         nullable=False,
         default="Twin sharing",
         server_default="Twin sharing",
+    )
+
+    person_pricing: Mapped[list] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
     )
     
     badge: Mapped[str | None] = mapped_column(

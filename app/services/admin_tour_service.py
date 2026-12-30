@@ -199,6 +199,31 @@ class AdminTourService:
             query = query.filter(TourVariant.id != keep_variant_id)
         query.update({TourVariant.is_default: False}, synchronize_session=False)
 
+    @staticmethod
+    def _normalize_person_pricing(value: Any) -> list[dict[str, Any]]:
+        if not isinstance(value, list):
+            return []
+
+        normalized: dict[int, dict[str, Any]] = {}
+        for row in value:
+            if not isinstance(row, dict):
+                continue
+            try:
+                persons = int(row.get("persons", 0))
+                list_price = Decimal(str(row.get("list_price", 0)))
+                selling_price = Decimal(str(row.get("selling_price", 0)))
+            except (TypeError, ValueError, ArithmeticError):
+                continue
+            if persons < 1 or list_price < 0 or selling_price < 0:
+                continue
+            normalized[persons] = {
+                "persons": persons,
+                "occupancy_type": str(row.get("occupancy_type") or "Twin sharing").strip() or "Twin sharing",
+                "list_price": float(list_price),
+                "selling_price": float(selling_price),
+            }
+        return [normalized[key] for key in sorted(normalized)]
+
     def create_variant(self, payload: dict[str, Any]) -> TourVariant:
         package = self.db.get(TourPackage, payload["tour_id"])
         if package is None:
@@ -225,6 +250,7 @@ class AdminTourService:
             selling_price=selling_price,
             pricing_basis=payload.get("pricing_basis", "Per person"),
             occupancy_type=payload.get("occupancy_type", "Twin sharing"),
+            person_pricing=self._normalize_person_pricing(payload.get("person_pricing")),
             badge=payload.get("badge"),
             is_default=payload.get("is_default", False),
             is_active=payload.get("is_active", True),
@@ -245,6 +271,8 @@ class AdminTourService:
             update_data["list_price"] = Decimal(str(update_data["list_price"]))
         if "selling_price" in update_data:
             update_data["selling_price"] = Decimal(str(update_data["selling_price"]))
+        if "person_pricing" in update_data:
+            update_data["person_pricing"] = self._normalize_person_pricing(update_data["person_pricing"])
         if "valid_from" in update_data and isinstance(update_data["valid_from"], str):
             update_data["valid_from"] = date.fromisoformat(update_data["valid_from"])
         if "valid_to" in update_data and isinstance(update_data["valid_to"], str):
@@ -729,6 +757,7 @@ class AdminTourService:
             selling_price=float(item.selling_price),
             pricing_basis=item.pricing_basis,
             occupancy_type=item.occupancy_type,
+            person_pricing=list(item.person_pricing or []),
             badge=item.badge,
             is_default=item.is_default,
             is_active=item.is_active,
