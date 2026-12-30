@@ -5,6 +5,8 @@ retrieval. These endpoints are read-only and do not require
 authentication.
 """
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -84,6 +86,27 @@ def list_tour_packages_for_selection(
     return SuccessResponse(
         message="Tour packages fetched successfully",
         data=TourPackageService(db).list_packages_for_selection(search=search),
+    )
+
+
+@router.get(
+    "/recommendations",
+    response_model=SuccessResponse[list[TourPackageListItem]],
+    summary="Get personalized tour package recommendations",
+)
+def get_tour_package_recommendations(
+    visitor_id: uuid.UUID | None = Query(None),
+    current_slug: str | None = Query(None, max_length=200),
+    limit: int = Query(6, ge=1, le=12),
+    db: Session = Depends(get_db),
+) -> SuccessResponse[list[TourPackageListItem]]:
+    return SuccessResponse(
+        message="Tour package recommendations fetched successfully",
+        data=TourPackageService(db).recommend_packages(
+            visitor_id=visitor_id,
+            current_slug=current_slug,
+            limit=limit,
+        ),
     )
 
 

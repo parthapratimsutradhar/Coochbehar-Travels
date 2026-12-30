@@ -291,6 +291,24 @@ class VisitorRepository:
         )
         return list(self.db.execute(stmt).scalars().all())
 
+    def get_package_view_events(
+        self,
+        visitor_id: uuid.UUID,
+        *,
+        limit: int = 50,
+    ) -> list[VisitorEvent]:
+        """Recent package views for building public tour recommendations."""
+        stmt = (
+            select(VisitorEvent)
+            .where(
+                VisitorEvent.visitor_id == visitor_id,
+                VisitorEvent.event_name == "tour_package_view",
+            )
+            .order_by(VisitorEvent.created_at.desc())
+            .limit(limit)
+        )
+        return list(self.db.execute(stmt).scalars().all())
+
     def count_events_by_visitor(self, visitor_id: uuid.UUID) -> int:
         """Total event count for pagination metadata."""
         stmt = (

@@ -5,6 +5,7 @@ applying domain transformations and response formatting.
 """
 
 import math
+import uuid
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -14,6 +15,7 @@ from app.models.tour_package import TourPackage
 from app.models.tour_variant import TourVariant
 from app.core.messages.error import PackageError
 from app.repository.tour_package_repo import TourPackageRepository
+from app.repository.visitor_repo import VisitorRepository
 from app.schemas.pagination import PaginatedResponse, PaginationMeta
 from app.schemas.tour_package import (
     TourPackageDetailResponse,
@@ -106,6 +108,130 @@ class TourPackageService:
             data=items,
             pagination=pagination,
         )
+
+    def recommend_packages(
+        self,
+        *,
+        visitor_id: uuid.UUID | None,
+        current_slug: str | None,
+        limit: int = 6,
+    ) -> list[TourPackageListItem]:
+        """Rank unseen packages by destination and trip type in recent views."""
+        events = (
+            VisitorRepository(self.repo.db).get_package_view_events(visitor_id, limit=50)
+            if visitor_id
+            else []
+        )
+        viewed_ids: set[uuid.UUID] = set()
+        viewed_slugs: set[str] = set()
+        event_signals: list[tuple[uuid.UUID | None, str | None]] = []
+
+        for event in events:
+            metadata = event.event_metadata if isinstance(event.event_metadata, dict) else {}
+            package_id = None
+            raw_package_id = metadata.get("package_id")
+            if raw_package_id:
+                try:
+                    package_id = uuid.UUID(str(raw_package_id))
+                except ValueError:
+                    package_id = None
+            package_slug = metadata.get("slug")
+            package_slug = package_slug.strip() if isinstance(package_slug, str) else None
+            package_slug = package_slug or None
+
+            if package_id:
+                viewed_ids.add(package_id)
+            if package_slug:
+                viewed_slugs.add(package_slug)
+            event_signals.append((package_id, package_slug))
+
+        normalized_current_slug = current_slug.strip() if current_slug else ""
+        if normalized_current_slug:
+            viewed_slugs.add(normalized_current_slug)
+
+        context = self.repo.get_recommendation_context(
+            {package_id for package_id, _ in event_signals if package_id},
+            {slug for _, slug in event_signals if slug}
+            | ({normalized_current_slug} if normalized_current_slug else set()),
+        )
+        context_by_id = {package.id: package for package in context}
+        context_by_slug = {package.slug: package for package in context}
+        destination_scores: dict[uuid.UUID, float] = {}
+        type_scores: dict[str, float] = {}
+
+        def add_preference(package: TourPackage, weight: float) -> None:
+            if package.destination_id:
+                destination_scores[package.destination_id] = (
+                    destination_scores.get(package.destination_id, 0) + weight
+                )
+            package_type = getattr(package.type, "value", package.type)
+            if package_type:
+                type_key = str(package_type)
+                type_scores[type_key] = type_scores.get(type_key, 0) + weight
+
+        for index, (package_id, package_slug) in enumerate(event_signals):
+            package = (
+                context_by_id.get(package_id) if package_id else None
+            ) or (context_by_slug.get(package_slug) if package_slug else None)
+            if package:
+                add_preference(package, max(0.2, 1 - index * 0.1))
+
+        current_package = context_by_slug.get(normalized_current_slug)
+        if current_package:
+            add_preference(current_package, 1.5)
+
+        candidates = self.repo.get_recommendation_candidates(
+            excluded_ids=viewed_ids,
+            excluded_slugs=viewed_slugs,
+        )
+        candidates.sort(
+            key=lambda package: (
+                destination_scores.get(package.destination_id, 0) * 4
+                + type_scores.get(str(getattr(package.type, "value", package.type)), 0) * 1.5
+                + (0.5 if package.is_featured else 0),
+                bool(package.is_featured),
+                package.created_at,
+            ),
+            reverse=True,
+        )
+
+        recommendations = []
+        for package in candidates[: max(1, min(limit, 12))]:
+            variant = self._get_default_variant(package)
+            if not variant:
+                continue
+            selling_price = float(variant.selling_price) if variant.selling_price is not None else None
+            list_price = float(variant.list_price) if variant.list_price is not None else None
+            duration = (
+                f"{variant.duration_nights}N | {variant.duration_days}D"
+                if variant.duration_nights is not None and variant.duration_days is not None
+                else None
+            )
+            recommendations.append(
+                TourPackageListItem(
+                    id=package.id,
+                    tour_code=package.tour_code,
+                    slug=package.slug,
+                    title=package.title,
+                    destination_id=package.destination_id,
+                    destination_name=package.destination.name if package.destination else None,
+                    type=package.type,
+                    description=package.description,
+                    seo_title=package.seo_title,
+                    seo_description=package.seo_description,
+                    price=selling_price,
+                    starting_price=selling_price,
+                    list_price=list_price,
+                    selling_price=selling_price,
+                    currency="INR",
+                    season_name=variant.season_name,
+                    badge=variant.badge,
+                    banner=self._extract_banner_media(variant.details),
+                    duration=duration,
+                    is_featured=bool(package.is_featured),
+                )
+            )
+        return recommendations
 
     def list_variants(
         self,

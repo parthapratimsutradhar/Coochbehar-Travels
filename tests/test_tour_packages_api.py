@@ -15,6 +15,9 @@ from app.models.review import Review
 from app.models.tour_detail import TourDetail
 from app.models.tour_package import TourPackage
 from app.models.tour_variant import TourVariant
+from app.models.visitor import Visitor
+from app.models.visitor_event import VisitorEvent
+from app.models.visitor_session import VisitorSession
 
 compiles(JSONB, "sqlite")(lambda type_, compiler, **kw: "JSON")
 
@@ -385,3 +388,98 @@ def test_tour_package_endpoints_return_default_variant_data():
     assert inactive_variant_response.status_code == 404
 
     app.dependency_overrides.clear()
+
+
+def test_package_recommendations_use_recent_views_and_exclude_viewed_tours():
+    setup_db()
+    app.dependency_overrides[get_db] = override_db
+
+    try:
+        viewed_package = create_package_and_variants()
+        session = TestingSessionLocal()
+        goa_destination = session.query(Destination).filter_by(slug="goa").one()
+
+        similar_package = TourPackage(
+            tour_code="TP-3001",
+            slug="himachal-similar",
+            title="Himachal Mountain Retreat",
+            destination_id=viewed_package.destination_id,
+            type="DOMESTIC",
+            is_featured=False,
+        )
+        featured_package = TourPackage(
+            tour_code="TP-3002",
+            slug="goa-featured",
+            title="Goa Coastal Escape",
+            destination_id=goa_destination.id,
+            type="DOMESTIC",
+            is_featured=True,
+        )
+        session.add_all([similar_package, featured_package])
+        session.flush()
+
+        for package, variant_slug in (
+            (similar_package, "himachal-similar-variant"),
+            (featured_package, "goa-featured-variant"),
+        ):
+            session.add(
+                TourVariant(
+                    package_id=package.id,
+                    slug=variant_slug,
+                    name=package.title,
+                    valid_from=date(2026, 4, 1),
+                    valid_to=date(2026, 6, 30),
+                    duration_days=5,
+                    duration_nights=4,
+                    list_price=2499,
+                    selling_price=2299,
+                    is_default=True,
+                    is_active=True,
+                )
+            )
+
+        visitor = Visitor(visitor_code="VIS-RECOMMEND")
+        session.add(visitor)
+        session.flush()
+        visitor_session = VisitorSession(visitor_id=visitor.id, landing_page="/")
+        session.add(visitor_session)
+        session.flush()
+        session.add(
+            VisitorEvent(
+                visitor_id=visitor.id,
+                session_id=visitor_session.id,
+                event_name="tour_package_view",
+                page="/himachal-summer/",
+                event_metadata={
+                    "package_id": str(viewed_package.id),
+                    "slug": viewed_package.slug,
+                },
+            )
+        )
+        session.commit()
+
+        with TestClient(app) as client:
+            response = client.get(
+                "/api/v1/tour-packages/recommendations",
+                params={
+                    "visitor_id": str(visitor.id),
+                    "current_slug": viewed_package.slug,
+                    "limit": 2,
+                },
+            )
+
+            assert response.status_code == 200
+            recommendations = response.json()["data"]
+            assert [item["slug"] for item in recommendations] == [
+                "himachal-similar",
+                "goa-featured",
+            ]
+            assert recommendations[0]["duration"] == "4N | 5D"
+            assert viewed_package.slug not in {item["slug"] for item in recommendations}
+
+            fallback_response = client.get("/api/v1/tour-packages/recommendations")
+            assert fallback_response.status_code == 200
+            assert fallback_response.json()["data"][0]["slug"] == "goa-featured"
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
