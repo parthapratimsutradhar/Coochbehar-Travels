@@ -534,8 +534,8 @@ class TourPackageService:
                 banner_value = {
                     "image": banner_image,
                     "video": banner_video,
-                    "image_alt": self._banner_alt(details.banner, "image"),
-                    "video_alt": self._banner_alt(details.banner, "video"),
+                    "image_alt": cls._banner_alt(details.banner, "image"),
+                    "video_alt": cls._banner_alt(details.banner, "video"),
                 }
             elif isinstance(details.banner, str):
                 banner_value = {"image": details.banner, "video": None, "image_alt": None, "video_alt": None}
