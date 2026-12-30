@@ -186,7 +186,7 @@ class TourVariantCreateRequest(SchemaBase):
     selling_price: float = Field(..., ge=0)
     pricing_basis: str = Field(default="Per person", min_length=1, max_length=50)
     occupancy_type: str = Field(default="Twin sharing", min_length=1, max_length=100)
-    person_pricing: list[PersonPricingPayload] = Field(default_factory=list)
+    person_pricing: list[PersonPricingPayload] = Field(default_factory=list, max_length=100)
     badge: str | None = None
     is_default: bool = False
     is_active: bool = True
@@ -204,7 +204,7 @@ class TourVariantUpdateRequest(SchemaBase):
     selling_price: float | None = Field(default=None, ge=0)
     pricing_basis: str | None = Field(default=None, min_length=1, max_length=50)
     occupancy_type: str | None = Field(default=None, min_length=1, max_length=100)
-    person_pricing: list[PersonPricingPayload] | None = None
+    person_pricing: list[PersonPricingPayload] | None = Field(default=None, max_length=100)
     badge: str | None = None
     is_default: bool | None = None
     is_active: bool | None = None

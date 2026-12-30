@@ -222,7 +222,7 @@ class AdminTourService:
                 "list_price": float(list_price),
                 "selling_price": float(selling_price),
             }
-        return [normalized[key] for key in sorted(normalized)]
+        return [normalized[key] for key in sorted(normalized)[:100]]
 
     def create_variant(self, payload: dict[str, Any]) -> TourVariant:
         package = self.db.get(TourPackage, payload["tour_id"])
