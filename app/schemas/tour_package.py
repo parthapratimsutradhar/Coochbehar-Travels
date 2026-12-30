@@ -75,6 +75,11 @@ class VariantSummaryResponse(SchemaBase):
     season_name: str | None = None
     badge: str | None = None
     availability: str | None = "AVAILABLE"
+    price: float | None = None
+    starting_price: float | None = None
+    list_price: float | None = None
+    selling_price: float | None = None
+    currency: str = "INR"
 
     model_config = {"from_attributes": True}
 
@@ -180,6 +185,8 @@ class TourSeasonResponse(SchemaBase):
     price: float = Field(..., description="Base price for this season variant")
     currency: str = Field("INR", description="Currency symbol/code")
     starting_price: float | None = Field(None, description="Starting / base price")
+    list_price: float | None = None
+    selling_price: float | None = None
     seats: int | None = None
     availability: str = Field("AVAILABLE", description="Availability status")
     is_active: bool = True
@@ -211,6 +218,9 @@ class TourPackageVariantDetailResponse(SchemaBase):
     duration_days: int
     duration_nights: int
     price: float = Field(..., description="Base price")
+    list_price: float | None = None
+    selling_price: float | None = None
+    currency: str = "INR"
     seats: int | None = None
     availability: str = Field("AVAILABLE", description="Availability status")
     route: list[RouteStopResponse] = Field(default_factory=list)
@@ -237,6 +247,11 @@ class TourPackageListItem(SchemaBase):
     destination_name: str | None = None
     type: TourType
     description: str | None = None
+    price: float | None = None
+    starting_price: float | None = None
+    list_price: float | None = None
+    selling_price: float | None = None
+    currency: str = "INR"
     season_name: str | None = None
     badge: str | None = None
     banner: BannerResponse | None = None

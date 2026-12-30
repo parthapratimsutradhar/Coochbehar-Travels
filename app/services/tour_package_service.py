@@ -58,6 +58,21 @@ class TourPackageService:
             package = self.repo.get_by_id(item["id"])
             default_variant = self._get_default_variant(package)
 
+            selling_price = (
+                float(default_variant.selling_price)
+                if default_variant and default_variant.selling_price is not None
+                else None
+            )
+            list_price = (
+                float(default_variant.list_price)
+                if default_variant and default_variant.list_price is not None
+                else None
+            )
+            item["price"] = selling_price
+            item["starting_price"] = selling_price
+            item["selling_price"] = selling_price
+            item["list_price"] = list_price
+            item["currency"] = "INR"
             item["season_name"] = default_variant.season_name if default_variant else None
             item["badge"] = default_variant.badge if default_variant else None
             item["banner"] = self._extract_banner_media(default_variant.details) if default_variant and default_variant.details else None
@@ -153,6 +168,11 @@ class TourPackageService:
             destination_name=package.destination.name if package.destination else None,
             type=package.type,
             description=package.description,
+            price=float(default_variant.selling_price) if default_variant else None,
+            starting_price=float(default_variant.selling_price) if default_variant else None,
+            list_price=float(default_variant.list_price) if default_variant else None,
+            selling_price=float(default_variant.selling_price) if default_variant else None,
+            currency="INR",
             season_name=default_variant.season_name if default_variant else None,
             badge=default_variant.badge if default_variant else None,
             banner=(
@@ -437,6 +457,11 @@ class TourPackageService:
             "season_name": variant.season_name,
             "badge": variant.badge,
             "availability": getattr(variant, "availability", None) or "AVAILABLE",
+            "price": float(variant.selling_price),
+            "starting_price": float(variant.selling_price),
+            "list_price": float(variant.list_price),
+            "selling_price": float(variant.selling_price),
+            "currency": "INR",
         }
 
     @classmethod
@@ -474,6 +499,11 @@ class TourPackageService:
         duration_days = variant.duration_days
         duration_nights = variant.duration_nights
         price_val = float(variant.list_price) if variant.list_price is not None else 0.0
+        selling_price = (
+            float(variant.selling_price)
+            if variant.selling_price is not None
+            else None
+        )
 
         route: list[Any] = []
         highlights: list[Any] = []
@@ -546,6 +576,9 @@ class TourPackageService:
             "duration_days": duration_days,
             "duration_nights": duration_nights,
             "price": price_val,
+            "list_price": price_val,
+            "selling_price": selling_price,
+            "currency": "INR",
             "seats": getattr(variant, "seats", None),
             "availability": getattr(variant, "availability", None) or "AVAILABLE",
             "route": route,
@@ -578,7 +611,8 @@ class TourPackageService:
         currency = getattr(variant, "currency", None) or "INR"
         availability = getattr(variant, "availability", None) or "AVAILABLE"
         price_val = float(variant.list_price) if variant.list_price is not None else 0.0
-        starting_price = price_val if price_val > 0 else None
+        selling_price = float(variant.selling_price) if variant.selling_price is not None else None
+        starting_price = selling_price if selling_price and selling_price > 0 else None
 
         cover_image: str | None = None
         route: list[Any] = []
@@ -661,6 +695,8 @@ class TourPackageService:
             price=price_val,
             currency=currency,
             starting_price=starting_price,
+            list_price=price_val,
+            selling_price=selling_price,
             seats=getattr(variant, "seats", None),
             availability=availability,
             is_active=variant.is_active,
