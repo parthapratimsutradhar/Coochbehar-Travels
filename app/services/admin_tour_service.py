@@ -115,12 +115,27 @@ class AdminTourService:
         self.db.commit()
         return package
 
-    def list_variants(self, tour_id: uuid.UUID | None = None, page: int = 1, page_size: int = 10, is_active: bool | None = None):
+    def list_variants(
+        self,
+        tour_id: uuid.UUID | None = None,
+        page: int = 1,
+        page_size: int = 10,
+        is_active: bool | None = None,
+        search: str | None = None,
+    ):
         query = self.db.query(TourVariant)
         if tour_id is not None:
             query = query.filter(TourVariant.package_id == tour_id)
         if is_active is not None:
             query = query.filter(TourVariant.is_active.is_(is_active))
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            query = query.filter(
+                TourVariant.name.ilike(term)
+                | TourVariant.slug.ilike(term)
+                | TourVariant.season_name.ilike(term)
+                | TourVariant.badge.ilike(term)
+            )
 
         total_items = query.count()
         variants = query.order_by(TourVariant.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()

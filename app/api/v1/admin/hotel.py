@@ -45,6 +45,7 @@ def list_hotels(
 	page_size: int = Query(20, ge=1, le=100),
 	destination_id: uuid.UUID | None = Query(None),
 	category: HotelCategory | None = Query(None),
+	search: str | None = Query(None),
 	is_active: bool | None = Query(True),
 	db: Session = Depends(get_db),
 	current_user: Account = Depends(get_current_admin_or_staff),
@@ -54,6 +55,7 @@ def list_hotels(
 		page_size=page_size,
 		destination_id=destination_id,
 		category=category,
+		search=search,
 		is_active=is_active,
 	)
 	return PaginatedResponse(

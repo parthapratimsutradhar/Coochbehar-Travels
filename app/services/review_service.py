@@ -76,6 +76,7 @@ class ReviewService:
         page_size: int,
         is_verified: bool | None = None,
         is_published: bool | None = None,
+        search: str | None = None,
     ) -> dict:
         self.get_package(package_id)
         items, total = self.repo.list_for_package(
@@ -84,6 +85,7 @@ class ReviewService:
             page_size,
             is_verified=is_verified,
             is_published=is_published,
+            search=search,
         )
         return {
             "items": items,

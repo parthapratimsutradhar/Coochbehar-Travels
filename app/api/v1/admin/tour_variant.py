@@ -27,7 +27,9 @@ router = APIRouter(prefix="/admin/tour-variants", tags=["Admin - Tour Variants"]
 def list_admin_tour_variants(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
+    tour_id: uuid.UUID | None = Query(None),
     is_active: bool | None = Query(None),
+    search: str | None = Query(None),
     current_user: Account = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -35,7 +37,9 @@ def list_admin_tour_variants(
     result = AdminTourService(db).list_variants(
         page=page,
         page_size=page_size,
+        tour_id=tour_id,
         is_active=is_active,
+        search=search,
     )
     return PaginatedResponse(
         message="Items fetched successfully",

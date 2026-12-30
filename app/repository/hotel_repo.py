@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.hotel import Hotel
@@ -34,6 +34,7 @@ class HotelRepository:
         destination_id: uuid.UUID | None = None,
         category: object | None = None,
         is_active: bool | None = True,
+        search: str | None = None,
     ) -> tuple[list[Hotel], int]:
         stmt = select(Hotel).options(joinedload(Hotel.destination_ref))
         if destination_id is not None:
@@ -42,6 +43,16 @@ class HotelRepository:
             stmt = stmt.where(Hotel.category == category)
         if is_active is not None:
             stmt = stmt.where(Hotel.is_active == is_active)
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Hotel.name.ilike(term),
+                    Hotel.address.ilike(term),
+                    Hotel.description.ilike(term),
+                    cast(Hotel.category, String).ilike(term),
+                )
+            )
 
         total = self.db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
         hotels = self.db.execute(

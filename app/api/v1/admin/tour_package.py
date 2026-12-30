@@ -124,13 +124,20 @@ def list_admin_package_variants(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     is_active: bool | None = Query(None),
+    search: str | None = Query(None),
     current_user: Account = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     del current_user
     service = AdminTourService(db)
     service.get_package(tour_package_id)
-    result = service.list_variants(tour_id=tour_package_id, page=page, page_size=page_size, is_active=is_active)
+    result = service.list_variants(
+        tour_id=tour_package_id,
+        page=page,
+        page_size=page_size,
+        is_active=is_active,
+        search=search,
+    )
     return PaginatedResponse(
         message="Items fetched successfully",
         data=result["items"],

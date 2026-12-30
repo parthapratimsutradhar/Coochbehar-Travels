@@ -28,6 +28,7 @@ def list_package_reviews(
     page_size: int = Query(10, ge=1, le=100),
     is_verified: bool | None = Query(None),
     is_published: bool | None = Query(None),
+    search: str | None = Query(None),
     current_user: Account = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -38,6 +39,7 @@ def list_package_reviews(
         page_size,
         is_verified=is_verified,
         is_published=is_published,
+        search=search,
     )
     return PaginatedResponse(
         message=ReviewSuccess.RETRIEVED,

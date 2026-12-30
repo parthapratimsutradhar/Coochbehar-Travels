@@ -35,6 +35,7 @@ class ReviewRepository:
         is_verified: bool | None = None,
         is_published: bool | None = None,
         include_inactive: bool = False,
+        search: str | None = None,
     ) -> tuple[list[Review], int]:
         stmt = (
             select(Review)
@@ -47,6 +48,9 @@ class ReviewRepository:
             stmt = stmt.where(Review.is_verified.is_(is_verified))
         if is_published is not None:
             stmt = stmt.where(Review.is_published.is_(is_published))
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(or_(Review.name.ilike(term), Review.review.ilike(term)))
 
         total = self.db.execute(
             select(func.count()).select_from(stmt.order_by(None).subquery())

@@ -19,6 +19,7 @@ class HotelService:
         destination_id: uuid.UUID | None = None,
         category: object | None = None,
         is_active: bool | None = True,
+        search: str | None = None,
     ) -> dict:
         items, total = self.repo.list_hotels(
             page=page,
@@ -26,6 +27,7 @@ class HotelService:
             destination_id=destination_id,
             category=category,
             is_active=is_active,
+            search=search,
         )
         return {
             "items": items,
