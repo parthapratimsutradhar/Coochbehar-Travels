@@ -81,6 +81,29 @@ def list_destinations(
     )
 
 
+@router.get(
+    "/{destination_id}",
+    response_model=SuccessResponse[AdminDestinationResponse],
+    responses={404: {"model": ErrorResponse}},
+    summary="Get a destination (Admin)",
+)
+def get_destination(
+    destination_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: Account = Depends(get_current_admin_or_staff),
+):
+    service = DestinationService(db)
+    destination = service.get_destination(destination_id, include_inactive=True)
+    usage_counts = service.get_usage_counts([destination.id])[destination.id]
+    data = AdminDestinationResponse.model_validate(destination).model_copy(
+        update=usage_counts
+    )
+    return SuccessResponse(
+        message="Destination fetched successfully",
+        data=data,
+    )
+
+
 @router.post(
     "/bulk-transfer",
     response_model=SuccessResponse[DestinationBulkTransferResponse],

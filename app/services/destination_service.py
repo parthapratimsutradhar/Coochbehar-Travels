@@ -50,9 +50,13 @@ class DestinationService:
             "total_pages": total_pages,
         }
 
-    def get_destination(self, destination_id: uuid.UUID) -> Destination:
+    def get_destination(
+        self,
+        destination_id: uuid.UUID,
+        include_inactive: bool = False,
+    ) -> Destination:
         dest = self.repo.get_by_id(destination_id)
-        if not dest or not dest.is_active:
+        if not dest or (not include_inactive and not dest.is_active):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Destination not found.")
         return dest
 
