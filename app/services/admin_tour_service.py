@@ -218,6 +218,7 @@ class AdminTourService:
                 continue
             normalized[persons] = {
                 "persons": persons,
+                "occupancy_type": str(row.get("occupancy_type") or "Twin sharing").strip() or "Twin sharing",
                 "list_price": float(list_price),
                 "selling_price": float(selling_price),
             }

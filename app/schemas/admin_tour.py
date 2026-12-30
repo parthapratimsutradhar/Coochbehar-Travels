@@ -168,6 +168,7 @@ class TourPackageUpdateRequest(SchemaBase):
 
 class PersonPricingPayload(SchemaBase):
     persons: int = Field(..., ge=1, le=100)
+    occupancy_type: str = Field(default="Twin sharing", min_length=1, max_length=100)
     list_price: float = Field(default=0, ge=0)
     selling_price: float = Field(default=0, ge=0)
 
