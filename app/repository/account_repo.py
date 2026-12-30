@@ -1,4 +1,5 @@
 import uuid
+from sqlalchemy import String, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -59,6 +60,7 @@ class AccountRepository:
                 Account.name.ilike(term)
                 | Account.email.ilike(term)
                 | Account.mobile.ilike(term)
+                | cast(Account.role, String).ilike(term)
             )
         if role:
             stmt = stmt.where(Account.role == role)

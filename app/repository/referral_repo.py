@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, or_
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import BookingStatus, ReferralStatus
@@ -118,7 +118,30 @@ class ReferralRepository:
             query = query.filter(Referral.status == status)
         if search:
             term = f"%{search.strip()}%"
-            query = query.filter(or_(Referral.notes.ilike(term)))
+            query = query.filter(
+                or_(
+                    Referral.notes.ilike(term),
+                    cast(Referral.referrer_customer_id, String).ilike(term),
+                    cast(Referral.referred_customer_id, String).ilike(term),
+                    Referral.referrer.has(
+                        or_(
+                            Account.name.ilike(term),
+                            Account.email.ilike(term),
+                            Account.mobile.ilike(term),
+                            Account.account_code.ilike(term),
+                            Account.customer_profile.has(CustomerProfile.referral_code.ilike(term)),
+                        )
+                    ),
+                    Referral.referred_customer.has(
+                        or_(
+                            Account.name.ilike(term),
+                            Account.email.ilike(term),
+                            Account.mobile.ilike(term),
+                            Account.account_code.ilike(term),
+                        )
+                    ),
+                )
+            )
 
         total_items = query.count()
         referrals = query.offset((page - 1) * page_size).limit(page_size).all()

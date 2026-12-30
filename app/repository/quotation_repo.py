@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session, joinedload
 from app.core.enums import QuotationStatus
 from app.models.quotation import Quotation
@@ -138,6 +138,9 @@ class QuotationRepository:
             stmt = stmt.where(
                 Quotation.quotation_code.ilike(term)
                 | Quotation.tour_name.ilike(term)
+                | cast(Quotation.status, String).ilike(term)
+                | cast(Quotation.customer_id, String).ilike(term)
+                | cast(Quotation.enquiry_id, String).ilike(term)
             )
 
         total = self.db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()

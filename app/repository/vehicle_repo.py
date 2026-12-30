@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.vehicle import Vehicle
@@ -29,8 +29,12 @@ class VehicleRepository:
         if search:
             term = f"%{search.strip()}%"
             stmt = stmt.where(
-                Vehicle.name.ilike(term)
-                | Vehicle.registration_number.ilike(term)
+                or_(
+                    Vehicle.name.ilike(term),
+                    Vehicle.registration_number.ilike(term),
+                    cast(Vehicle.vehicle_type, String).ilike(term),
+                    cast(Vehicle.capacity, String).ilike(term),
+                )
             )
         if is_active is not None:
             stmt = stmt.where(Vehicle.is_active == is_active)

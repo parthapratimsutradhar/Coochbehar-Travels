@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from app.models.vendor import Vendor
 
@@ -32,8 +32,13 @@ class VendorRepository:
         if search:
             term = f"%{search.strip()}%"
             stmt = stmt.where(
-                Vendor.name.ilike(term)
-                | Vendor.contact.ilike(term)
+                or_(
+                    Vendor.name.ilike(term),
+                    Vendor.contact.ilike(term),
+                    Vendor.email.ilike(term),
+                    Vendor.address.ilike(term),
+                    Vendor.type.ilike(term),
+                )
             )
 
         total = self.db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()

@@ -46,7 +46,7 @@ def list_vehicles(
 	page_size: int = Query(20, ge=1, le=100),
 	vehicle_type: VehicleType | None = Query(None),
 	search: str | None = Query(None),
-	is_active: bool | None = Query(True),
+	is_active: bool | None = Query(None),
 	db: Session = Depends(get_db),
 	current_user: Account = Depends(get_current_admin_or_staff),
 ):

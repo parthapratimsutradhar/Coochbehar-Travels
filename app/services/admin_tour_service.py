@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException, status
+from sqlalchemy import String, cast
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.enums import TourType
@@ -59,6 +60,7 @@ class AdminTourService:
                     | TourPackage.slug.ilike(term)
                     | Destination.name.ilike(term)
                     | TourPackage.tour_code.ilike(term)
+                    | cast(TourPackage.type, String).ilike(term)
                 )
             )
 
