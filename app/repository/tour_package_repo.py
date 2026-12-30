@@ -5,6 +5,7 @@ methods and handles any business-logic transformations.
 """
 
 import math
+import uuid
 
 from sqlalchemy import and_, func, or_, case
 from sqlalchemy.orm import Session, joinedload, contains_eager
@@ -227,6 +228,56 @@ class TourPackageRepository:
             )
 
         return results, total_count
+
+    def get_recommendation_context(
+        self,
+        package_ids: set[uuid.UUID],
+        package_slugs: set[str],
+    ) -> list[TourPackage]:
+        """Load packages referenced by recent tracking events or page context."""
+        conditions = []
+        if package_ids:
+            conditions.append(TourPackage.id.in_(package_ids))
+        if package_slugs:
+            conditions.append(TourPackage.slug.in_(package_slugs))
+        if not conditions:
+            return []
+
+        return (
+            self.db.query(TourPackage)
+            .options(joinedload(TourPackage.destination))
+            .filter(or_(*conditions))
+            .all()
+        )
+
+    def get_recommendation_candidates(
+        self,
+        *,
+        excluded_ids: set[uuid.UUID],
+        excluded_slugs: set[str],
+        limit: int = 200,
+    ) -> list[TourPackage]:
+        """Load active packages with bookable variants for recommendation ranking."""
+        query = (
+            self.db.query(TourPackage)
+            .options(
+                joinedload(TourPackage.destination),
+                joinedload(TourPackage.variants).joinedload(TourVariant.details),
+            )
+            .filter(
+                TourPackage.is_active.is_(True),
+                TourPackage.variants.any(TourVariant.is_active.is_(True)),
+            )
+        )
+        if excluded_ids:
+            query = query.filter(~TourPackage.id.in_(excluded_ids))
+        if excluded_slugs:
+            query = query.filter(~TourPackage.slug.in_(excluded_slugs))
+        return (
+            query.order_by(TourPackage.is_featured.desc(), TourPackage.created_at.desc())
+            .limit(limit)
+            .all()
+        )
 
     def get_active_for_selection(
         self,

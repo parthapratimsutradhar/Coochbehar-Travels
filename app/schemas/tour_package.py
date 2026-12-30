@@ -275,6 +275,7 @@ class TourPackageListItem(SchemaBase):
     season_name: str | None = None
     badge: str | None = None
     banner: BannerResponse | None = None
+    duration: str | None = None
     is_featured: bool    
     is_wishlist: bool = False
 
