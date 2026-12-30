@@ -143,6 +143,7 @@ class TourPackageService:
                 selling_price=float(variant.selling_price),
                 pricing_basis=variant.pricing_basis,
                 occupancy_type=variant.occupancy_type,
+                person_pricing=list(variant.person_pricing or []),
                 badge=variant.badge,
                 is_default=variant.is_default,
             )
@@ -473,6 +474,7 @@ class TourPackageService:
             "currency": "INR",
             "pricing_basis": variant.pricing_basis,
             "occupancy_type": variant.occupancy_type,
+            "person_pricing": list(variant.person_pricing or []),
         }
 
     @classmethod
@@ -602,6 +604,7 @@ class TourPackageService:
             "selling_price": selling_price,
             "pricing_basis": variant.pricing_basis,
             "occupancy_type": variant.occupancy_type,
+            "person_pricing": list(variant.person_pricing or []),
             "currency": "INR",
             "seats": getattr(variant, "seats", None),
             "availability": getattr(variant, "availability", None) or "AVAILABLE",
@@ -735,6 +738,7 @@ class TourPackageService:
             selling_price=selling_price,
             pricing_basis=variant.pricing_basis,
             occupancy_type=variant.occupancy_type,
+            person_pricing=list(variant.person_pricing or []),
             seats=getattr(variant, "seats", None),
             availability=availability,
             is_active=variant.is_active,

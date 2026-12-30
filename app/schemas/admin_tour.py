@@ -39,6 +39,7 @@ class AdminTourVariantItem(SchemaBase):
     selling_price: float
     pricing_basis: str = "Per person"
     occupancy_type: str = "Twin sharing"
+    person_pricing: list[dict[str, Any]] = Field(default_factory=list)
     badge: str | None = None
     is_default: bool = False
     is_active: bool = True
@@ -165,6 +166,12 @@ class TourPackageUpdateRequest(SchemaBase):
     is_active: bool | None = None
 
 
+class PersonPricingPayload(SchemaBase):
+    persons: int = Field(..., ge=1, le=100)
+    list_price: float = Field(default=0, ge=0)
+    selling_price: float = Field(default=0, ge=0)
+
+
 class TourVariantCreateRequest(SchemaBase):
     tour_id: uuid.UUID
     slug: str = Field(..., min_length=1, max_length=255)
@@ -178,6 +185,7 @@ class TourVariantCreateRequest(SchemaBase):
     selling_price: float = Field(..., ge=0)
     pricing_basis: str = Field(default="Per person", min_length=1, max_length=50)
     occupancy_type: str = Field(default="Twin sharing", min_length=1, max_length=100)
+    person_pricing: list[PersonPricingPayload] = Field(default_factory=list)
     badge: str | None = None
     is_default: bool = False
     is_active: bool = True
@@ -195,6 +203,7 @@ class TourVariantUpdateRequest(SchemaBase):
     selling_price: float | None = Field(default=None, ge=0)
     pricing_basis: str | None = Field(default=None, min_length=1, max_length=50)
     occupancy_type: str | None = Field(default=None, min_length=1, max_length=100)
+    person_pricing: list[PersonPricingPayload] | None = None
     badge: str | None = None
     is_default: bool | None = None
     is_active: bool | None = None
