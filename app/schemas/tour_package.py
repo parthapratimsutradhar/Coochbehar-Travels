@@ -102,6 +102,9 @@ class HighlightResponse(SchemaBase):
 class DepartureDateResponse(SchemaBase):
     id: str | None = None
     date: date
+    return_date: date | None = None
+    total_seats: int | None = None
+    available_seats: int | None = None
 
     model_config = {"extra": "allow"}
 
@@ -158,6 +161,9 @@ class TourDetailPayload(SchemaBase):
     highlights: list[TourDetailHighlightItem] = Field(default_factory=list)
     inclusions: list[str] = Field(default_factory=list)
     exclusions: list[str] = Field(default_factory=list)
+    brochure_url: str | None = None
+    faqs: list[dict[str, Any]] = Field(default_factory=list)
+    travel_memories: list[GalleryItemResponse] = Field(default_factory=list)
     departure_dates: list[TourDetailDepartureItem] = Field(default_factory=list)
     itinerary: list[TourDetailItineraryItem] = Field(default_factory=list)
     route: list[TourDetailRouteItem] = Field(default_factory=list)
@@ -187,6 +193,8 @@ class TourSeasonResponse(SchemaBase):
     starting_price: float | None = Field(None, description="Starting / base price")
     list_price: float | None = None
     selling_price: float | None = None
+    pricing_basis: str = "Per person"
+    occupancy_type: str = "Twin sharing"
     seats: int | None = None
     availability: str = Field("AVAILABLE", description="Availability status")
     is_active: bool = True
@@ -200,6 +208,9 @@ class TourSeasonResponse(SchemaBase):
     itinerary: list[ItineraryItemResponse] = Field(default_factory=list)
     inclusions: list[Any] = Field(default_factory=list, description="Inclusions list")
     exclusions: list[Any] = Field(default_factory=list, description="Exclusions list")
+    brochure_url: str | None = None
+    faqs: list[dict[str, Any]] = Field(default_factory=list)
+    travel_memories: list[GalleryItemResponse] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -220,6 +231,8 @@ class TourPackageVariantDetailResponse(SchemaBase):
     price: float = Field(..., description="Base price")
     list_price: float | None = None
     selling_price: float | None = None
+    pricing_basis: str = "Per person"
+    occupancy_type: str = "Twin sharing"
     currency: str = "INR"
     seats: int | None = None
     availability: str = Field("AVAILABLE", description="Availability status")
@@ -230,6 +243,9 @@ class TourPackageVariantDetailResponse(SchemaBase):
     itinerary: list[ItineraryItemResponse] = Field(default_factory=list)
     inclusions: list[str] = Field(default_factory=list)
     exclusions: list[str] = Field(default_factory=list)
+    brochure_url: str | None = None
+    faqs: list[dict[str, Any]] = Field(default_factory=list)
+    travel_memories: list[GalleryItemResponse] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -247,6 +263,8 @@ class TourPackageListItem(SchemaBase):
     destination_name: str | None = None
     type: TourType
     description: str | None = None
+    seo_title: str | None = None
+    seo_description: str | None = None
     price: float | None = None
     starting_price: float | None = None
     list_price: float | None = None
@@ -275,6 +293,8 @@ class TourPackageVariantListItem(SchemaBase):
     duration_nights: int
     list_price: float
     selling_price: float
+    pricing_basis: str = "Per person"
+    occupancy_type: str = "Twin sharing"
     badge: str | None = None
     is_default: bool
 
@@ -291,6 +311,8 @@ class TourPackageDetailResponse(SchemaBase):
     destination: str | None = None
     type: TourType
     description: str | None = None
+    seo_title: str | None = None
+    seo_description: str | None = None
     is_wishlist: bool = False
     default_variant: TourPackageVariantDetailResponse | None = None
     other_variants: list[VariantSummaryResponse] = Field(default_factory=list)

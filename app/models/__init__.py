@@ -39,6 +39,7 @@ from app.models.tour_offer import TourOffer
 from app.models.tour_offer_package import TourOfferPackage
 from app.models.tour_offer_usage import TourOfferUsage
 from app.models.tour_package import TourPackage
+from app.models.tour_package_slug_redirect import TourPackageSlugRedirect
 from app.models.tour_point_configuration import TourPointConfiguration
 from app.models.tour_point_configuration_history import TourPointConfigurationHistory
 from app.models.tour_point_transaction import TourPointTransaction
@@ -95,6 +96,7 @@ __all__ = [
     "TourOfferPackage",
     "TourOfferUsage",
     "TourPackage",
+    "TourPackageSlugRedirect",
     "TourPointConfiguration",
     "TourPointConfigurationHistory",
     "TourPointTransaction",

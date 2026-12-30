@@ -198,6 +198,73 @@ def test_staff_can_list_tour_packages_and_variant_details(client, staff_user, db
     assert detail.json()["data"]["tour_id"] == str(package.id)
 
 
+def test_package_slug_updates_expose_permanent_redirect_and_seo_metadata(client, admin_user, db_session):
+    package = create_package(db_session)
+    auth_header = {"Authorization": f"Bearer {make_token(admin_user)}"}
+
+    update_response = client.patch(
+        f"/api/v1/admin/tour-packages/{package.id}",
+        headers=auth_header,
+        json={
+            "slug": "updated-test-tour",
+            "seo_title": "Updated tour title",
+            "seo_description": "A custom description for search results.",
+        },
+    )
+
+    assert update_response.status_code == 200
+    redirect_response = client.get("/api/v1/tour-packages/slug-redirect/test-tour-package")
+    assert redirect_response.status_code == 200
+    assert redirect_response.json()["data"]["slug"] == "updated-test-tour"
+
+    package_response = client.get("/api/v1/tour-packages/updated-test-tour")
+    assert package_response.status_code == 200
+    assert package_response.json()["data"]["seo_title"] == "Updated tour title"
+    assert package_response.json()["data"]["seo_description"] == "A custom description for search results."
+
+
+def test_public_variant_details_return_brochure_faqs_memories_and_seat_counts(client, db_session):
+    package = create_package(db_session)
+    variant = create_variant(db_session, package.id)
+    detail = create_detail(db_session, variant.id)
+    detail.brochure_url = "https://example.com/brochure.pdf"
+    detail.faqs = [{"id": "faq-1", "question": "What is included?", "answer": "Hotel stay."}]
+    detail.travel_memories = [{
+        "id": "memory-1",
+        "url": "https://example.com/guest.jpg",
+        "caption": "Our group in Darjeeling",
+        "alt": "Guests on the Darjeeling tour",
+    }]
+    db_session.add(TourDeparture(
+        variant_id=variant.id,
+        departure_date=date(2027, 6, 1),
+        return_date=date(2027, 6, 8),
+        total_seats=16,
+        available_seats=7,
+        is_active=True,
+    ))
+    db_session.commit()
+
+    response = client.get(
+        f"/api/v1/tour-packages/{package.slug}/variants/{variant.slug}/details"
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["brochure_url"] == "https://example.com/brochure.pdf"
+    assert data["faqs"][0]["question"] == "What is included?"
+    assert data["travel_memories"][0]["alt"] == "Guests on the Darjeeling tour"
+    assert data["departure_dates"][0]["available_seats"] == 7
+    assert data["departure_dates"][0]["total_seats"] == 16
+
+    package_response = client.get(f"/api/v1/tour-packages/{package.slug}")
+    assert package_response.status_code == 200
+    default_variant = package_response.json()["data"]["default_variant"]
+    assert default_variant["brochure_url"] == "https://example.com/brochure.pdf"
+    assert default_variant["faqs"][0]["question"] == "What is included?"
+    assert default_variant["travel_memories"][0]["alt"] == "Guests on the Darjeeling tour"
+
+
 def test_admin_package_variant_detail_uses_tour_departures_for_departure_dates(client, staff_user, db_session):
     package = create_package(db_session)
     variant = create_variant(db_session, package.id)

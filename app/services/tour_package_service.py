@@ -73,6 +73,8 @@ class TourPackageService:
             item["selling_price"] = selling_price
             item["list_price"] = list_price
             item["currency"] = "INR"
+            item["seo_title"] = package.seo_title
+            item["seo_description"] = package.seo_description
             item["season_name"] = default_variant.season_name if default_variant else None
             item["badge"] = default_variant.badge if default_variant else None
             item["banner"] = self._extract_banner_media(default_variant.details) if default_variant and default_variant.details else None
@@ -139,6 +141,8 @@ class TourPackageService:
                 duration_nights=variant.duration_nights,
                 list_price=float(variant.list_price),
                 selling_price=float(variant.selling_price),
+                pricing_basis=variant.pricing_basis,
+                occupancy_type=variant.occupancy_type,
                 badge=variant.badge,
                 is_default=variant.is_default,
             )
@@ -182,6 +186,8 @@ class TourPackageService:
             ),
             is_featured=package.is_featured,
             is_wishlist=True,
+            seo_title=package.seo_title,
+            seo_description=package.seo_description,
         )
 
     def get_tour_detail(self, package_slug: str, variant_slug: str) -> TourDetailPayload:
@@ -271,6 +277,9 @@ class TourPackageService:
             departure_dates=departure_dates,
             itinerary=itinerary,
             route=route,
+            brochure_url=details.brochure_url,
+            faqs=details.faqs or [],
+            travel_memories=details.travel_memories or [],
         )
 
     def list_packages_for_selection(
@@ -462,6 +471,8 @@ class TourPackageService:
             "list_price": float(variant.list_price),
             "selling_price": float(variant.selling_price),
             "currency": "INR",
+            "pricing_basis": variant.pricing_basis,
+            "occupancy_type": variant.occupancy_type,
         }
 
     @classmethod
@@ -486,6 +497,8 @@ class TourPackageService:
             destination=destination_name,
             type=package.type,
             description=package.description,
+            seo_title=package.seo_title,
+            seo_description=package.seo_description,
             is_wishlist=is_wishlist,
             default_variant=default_payload,
             other_variants=other_variants,
@@ -539,8 +552,17 @@ class TourPackageService:
 
             if variant and getattr(variant, "departures", None):
                 for dep in variant.departures:
+                    if not dep.is_active:
+                        continue
                     dep_date = dep.departure_date.isoformat() if hasattr(dep.departure_date, "isoformat") else str(dep.departure_date)
-                    departure_dates.append({"id": str(dep.id), "date": dep_date})
+                    departure_dates.append({
+                        "id": str(dep.id),
+                        "date": dep_date,
+                        "departure_date": dep_date,
+                        "return_date": dep.return_date.isoformat() if dep.return_date and hasattr(dep.return_date, "isoformat") else dep.return_date,
+                        "total_seats": dep.total_seats,
+                        "available_seats": dep.available_seats,
+                    })
             else:
                 raw_dates = getattr(details, "departures_dates", None) if isinstance(getattr(details, "departures_dates", None), list) else []
                 for i, item in enumerate(raw_dates):
@@ -578,6 +600,8 @@ class TourPackageService:
             "price": price_val,
             "list_price": price_val,
             "selling_price": selling_price,
+            "pricing_basis": variant.pricing_basis,
+            "occupancy_type": variant.occupancy_type,
             "currency": "INR",
             "seats": getattr(variant, "seats", None),
             "availability": getattr(variant, "availability", None) or "AVAILABLE",
@@ -588,6 +612,9 @@ class TourPackageService:
             "itinerary": itinerary,
             "inclusions": inclusions,
             "exclusions": exclusions,
+            "brochure_url": details.brochure_url if details else None,
+            "faqs": details.faqs if details and isinstance(details.faqs, list) else [],
+            "travel_memories": details.travel_memories if details and isinstance(details.travel_memories, list) else [],
         }
 
     @staticmethod
@@ -646,8 +673,17 @@ class TourPackageService:
 
             if variant and getattr(variant, "departures", None):
                 for dep in variant.departures:
+                    if not dep.is_active:
+                        continue
                     dep_date = dep.departure_date.isoformat() if hasattr(dep.departure_date, "isoformat") else str(dep.departure_date)
-                    dates.append({"id": str(dep.id), "date": dep_date})
+                    dates.append({
+                        "id": str(dep.id),
+                        "date": dep_date,
+                        "departure_date": dep_date,
+                        "return_date": dep.return_date.isoformat() if dep.return_date and hasattr(dep.return_date, "isoformat") else dep.return_date,
+                        "total_seats": dep.total_seats,
+                        "available_seats": dep.available_seats,
+                    })
             else:
                 raw_dates = getattr(details, "departures_dates", None) if isinstance(getattr(details, "departures_dates", None), list) else []
                 for i, d in enumerate(raw_dates):
@@ -697,6 +733,8 @@ class TourPackageService:
             starting_price=starting_price,
             list_price=price_val,
             selling_price=selling_price,
+            pricing_basis=variant.pricing_basis,
+            occupancy_type=variant.occupancy_type,
             seats=getattr(variant, "seats", None),
             availability=availability,
             is_active=variant.is_active,
@@ -708,4 +746,7 @@ class TourPackageService:
             itinerary=itinerary,
             inclusions=inclusions,
             exclusions=exclusions,
+            brochure_url=details.brochure_url if details else None,
+            faqs=details.faqs if details and isinstance(details.faqs, list) else [],
+            travel_memories=details.travel_memories if details and isinstance(details.travel_memories, list) else [],
         )

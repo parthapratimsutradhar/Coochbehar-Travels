@@ -50,6 +50,14 @@ class TourPackage(ActiveEntity):
         Text,
     )
 
+    seo_title: Mapped[str | None] = mapped_column(
+        String(200),
+    )
+
+    seo_description: Mapped[str | None] = mapped_column(
+        Text,
+    )
+
     is_featured: Mapped[bool] = mapped_column(
         Boolean,
         default=False,

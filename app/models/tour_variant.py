@@ -72,6 +72,20 @@ class TourVariant(ActiveEntity):
         Numeric(10, 2),
         nullable=False,
     )
+
+    pricing_basis: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="Per person",
+        server_default="Per person",
+    )
+
+    occupancy_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+        default="Twin sharing",
+        server_default="Twin sharing",
+    )
     
     badge: Mapped[str | None] = mapped_column(
         String(50),

@@ -17,6 +17,8 @@ class AdminTourPackageItem(SchemaBase):
     destination: str | None = None
     type: TourType
     description: str | None = None
+    seo_title: str | None = None
+    seo_description: str | None = None
     is_featured: bool = False
     is_active: bool = True
 
@@ -35,6 +37,8 @@ class AdminTourVariantItem(SchemaBase):
     duration_nights: int
     list_price: float
     selling_price: float
+    pricing_basis: str = "Per person"
+    occupancy_type: str = "Twin sharing"
     badge: str | None = None
     is_default: bool = False
     is_active: bool = True
@@ -98,6 +102,24 @@ class RouteItem(SchemaBase):
     model_config = ConfigDict(extra="allow")
 
 
+class FAQItem(SchemaBase):
+    id: str | None = None
+    question: str
+    answer: str
+
+    model_config = ConfigDict(extra="allow")
+
+
+class TravelMemoryItem(SchemaBase):
+    id: str | None = None
+    url: str
+    caption: str | None = None
+    alt: str
+    display_order: int | None = None
+
+    model_config = ConfigDict(extra="allow")
+
+
 class AdminTourDetailPayload(SchemaBase):
     id: uuid.UUID | None = None
     tour_id: uuid.UUID | None = None
@@ -110,6 +132,9 @@ class AdminTourDetailPayload(SchemaBase):
     departure_dates: list[DepartureDateItem] = Field(default_factory=list)
     itinerary: list[ItineraryItem] = Field(default_factory=list)
     route: list[RouteItem] = Field(default_factory=list)
+    brochure_url: str | None = None
+    faqs: list[FAQItem] = Field(default_factory=list)
+    travel_memories: list[TravelMemoryItem] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -121,6 +146,8 @@ class TourPackageCreateRequest(SchemaBase):
     destination_id: uuid.UUID = Field(..., description="Destination FK reference")
     type: TourType = TourType.DOMESTIC
     description: str | None = None
+    seo_title: str | None = Field(default=None, max_length=200)
+    seo_description: str | None = None
     is_featured: bool = False
     is_active: bool = True
 
@@ -132,6 +159,8 @@ class TourPackageUpdateRequest(SchemaBase):
     destination_id: uuid.UUID | None = Field(default=None, description="Destination FK reference")
     type: TourType | None = None
     description: str | None = None
+    seo_title: str | None = Field(default=None, max_length=200)
+    seo_description: str | None = None
     is_featured: bool | None = None
     is_active: bool | None = None
 
@@ -147,6 +176,8 @@ class TourVariantCreateRequest(SchemaBase):
     duration_nights: int = Field(..., ge=0)
     list_price: float = Field(..., ge=0)
     selling_price: float = Field(..., ge=0)
+    pricing_basis: str = Field(default="Per person", min_length=1, max_length=50)
+    occupancy_type: str = Field(default="Twin sharing", min_length=1, max_length=100)
     badge: str | None = None
     is_default: bool = False
     is_active: bool = True
@@ -162,6 +193,8 @@ class TourVariantUpdateRequest(SchemaBase):
     duration_nights: int | None = Field(default=None, ge=0)
     list_price: float | None = Field(default=None, ge=0)
     selling_price: float | None = Field(default=None, ge=0)
+    pricing_basis: str | None = Field(default=None, min_length=1, max_length=50)
+    occupancy_type: str | None = Field(default=None, min_length=1, max_length=100)
     badge: str | None = None
     is_default: bool | None = None
     is_active: bool | None = None
@@ -177,6 +210,9 @@ class TourDetailCreateRequest(SchemaBase):
     departure_dates: list[DepartureDateItem] = Field(default_factory=list)
     itinerary: list[ItineraryItem] | None = Field(default=None)
     route: list[RouteItem] | None = Field(default=None)
+    brochure_url: str | None = None
+    faqs: list[FAQItem] = Field(default_factory=list)
+    travel_memories: list[TravelMemoryItem] = Field(default_factory=list)
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -227,6 +263,9 @@ class TourDetailUpdateRequest(SchemaBase):
     departure_dates: list[DepartureDateItem] | None = None
     itinerary: list[ItineraryItem] | None = None
     route: list[RouteItem] | None = None
+    brochure_url: str | None = None
+    faqs: list[FAQItem] | None = None
+    travel_memories: list[TravelMemoryItem] | None = None
 
     model_config = ConfigDict(
         json_schema_extra={

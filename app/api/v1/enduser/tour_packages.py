@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.core.enums import TourType
 from app.db.database import get_db
+from app.models.tour_package import TourPackage
+from app.models.tour_package_slug_redirect import TourPackageSlugRedirect
 from app.schemas.pagination import PaginatedResponse
 from app.schemas.response import SuccessResponse, ErrorResponse
 from app.schemas.tour_package import (
@@ -97,6 +99,25 @@ def get_tour_package_for_selection(
     return SuccessResponse(
         message="Tour package fetched successfully",
         data=TourPackageService(db).get_package_for_selection(tour_slug),
+    )
+
+
+@router.get(
+    "/slug-redirect/{old_slug}",
+    response_model=SuccessResponse[dict[str, str]],
+    summary="Resolve a previous tour package slug",
+)
+def get_tour_package_slug_redirect(
+    old_slug: str,
+    db: Session = Depends(get_db),
+) -> SuccessResponse[dict[str, str]]:
+    redirect = db.get(TourPackageSlugRedirect, old_slug)
+    package = db.get(TourPackage, redirect.package_id) if redirect else None
+    if package is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tour package redirect not found.")
+    return SuccessResponse(
+        message="Tour package redirect resolved successfully",
+        data={"slug": package.slug},
     )
 
 

@@ -12,6 +12,7 @@ from app.models.destination import Destination
 from app.models.tour_detail import TourDetail
 from app.models.tour_departure import TourDeparture
 from app.models.tour_package import TourPackage
+from app.models.tour_package_slug_redirect import TourPackageSlugRedirect
 from app.models.tour_variant import TourVariant
 from app.repository.admin_tour_repo import AdminTourRepository
 from app.schemas.admin_tour import (
@@ -90,6 +91,8 @@ class AdminTourService:
 
         if self.repo.get_package_by_code_or_slug(payload["tour_code"], payload["slug"]):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A tour package with this code or slug already exists.")
+        if self.db.get(TourPackageSlugRedirect, payload["slug"]):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This slug is reserved by a tour package redirect.")
 
         package = TourPackage(**payload)
         self.db.add(package)
@@ -104,6 +107,29 @@ class AdminTourService:
             destination = self.db.get(Destination, payload["destination_id"])
             if destination is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Destination not found.")
+
+        new_slug = payload.get("slug")
+        if new_slug and new_slug != package.slug:
+            duplicate_package = self.db.query(TourPackage).filter(
+                TourPackage.id != package.id,
+                (TourPackage.slug == new_slug) | (TourPackage.tour_code == payload.get("tour_code", package.tour_code)),
+            ).first()
+            if duplicate_package:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A tour package with this code or slug already exists.")
+            redirect = self.db.get(TourPackageSlugRedirect, new_slug)
+            if redirect and redirect.package_id != package.id:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This slug is reserved by a tour package redirect.")
+
+            old_slug = package.slug
+            if redirect:
+                self.db.delete(redirect)
+            for field, value in payload.items():
+                setattr(package, field, value)
+            if package.is_active:
+                self.db.add(TourPackageSlugRedirect(old_slug=old_slug, package_id=package.id))
+            self.db.commit()
+            self.db.refresh(package)
+            return package
 
         for field, value in payload.items():
             setattr(package, field, value)
@@ -197,6 +223,8 @@ class AdminTourService:
             duration_nights=payload["duration_nights"],
             list_price=list_price,
             selling_price=selling_price,
+            pricing_basis=payload.get("pricing_basis", "Per person"),
+            occupancy_type=payload.get("occupancy_type", "Twin sharing"),
             badge=payload.get("badge"),
             is_default=payload.get("is_default", False),
             is_active=payload.get("is_active", True),
@@ -411,16 +439,48 @@ class AdminTourService:
         return cdn_storage_value(promoted.get("path") or promoted["url"])
 
     @classmethod
-    async def _promote_banner(cls, banner_dict: dict[str, Any] | None) -> dict[str, str | None]:
+    async def _promote_banner(cls, banner_dict: dict[str, Any] | None) -> dict[str, Any]:
         if not banner_dict:
-            return {"image": None, "video": None}
-        image = banner_dict.get("image")
-        video = banner_dict.get("video")
-        if image:
-            image = await cls._promote_asset(image)
-        if video:
-            video = await cls._promote_asset(video)
-        return {"image": image, "video": video}
+            return {"image": None, "video": None, "image_alt": None, "video_alt": None}
+        promoted = dict(banner_dict)
+        original_items = promoted.get("items") if isinstance(promoted.get("items"), list) else []
+        promoted_items = await cls._promote_gallery(original_items) if original_items else []
+        for media_type in ("image", "video"):
+            original_url = promoted.get(media_type)
+            matching_index = next(
+                (
+                    index for index, item in enumerate(original_items)
+                    if isinstance(item, dict)
+                    and item.get("type") == media_type
+                    and item.get("url") == original_url
+                ),
+                None,
+            )
+            if original_url:
+                promoted[media_type] = (
+                    promoted_items[matching_index].get("url")
+                    if matching_index is not None
+                    else await cls._promote_asset(original_url)
+                )
+        original_cover = promoted.get("cover_image")
+        matching_cover_index = next(
+            (
+                index for index, item in enumerate(original_items)
+                if isinstance(item, dict)
+                and item.get("cover_image")
+                and item.get("url") == original_cover
+            ),
+            None,
+        )
+        if original_cover:
+            promoted["cover_image"] = (
+                promoted_items[matching_cover_index].get("url")
+                if matching_cover_index is not None
+                else await cls._promote_asset(original_cover)
+            )
+        if original_items:
+            promoted["items"] = promoted_items
+        return promoted
 
     @classmethod
     async def _promote_gallery(cls, gallery_list: list[Any] | None) -> list[Any]:
@@ -458,10 +518,16 @@ class AdminTourService:
         highlights_payload = self._sync_nested_collection([], normalize_json_payload(payload.get("highlights")) or [], field_name="highlights")
         itinerary_payload = self._sync_nested_collection([], normalize_json_payload(payload.get("itinerary")) or [], field_name="itinerary")
         route_payload = self._sync_nested_collection([], normalize_json_payload(payload.get("route")) or [], field_name="route")
+        faq_payload = self._sync_nested_collection([], normalize_json_payload(payload.get("faqs")) or [], field_name="faqs")
+        memory_payload = self._sync_nested_collection([], normalize_json_payload(payload.get("travel_memories")) or [], field_name="travel_memories")
 
         try:
             promoted_banner = await self._promote_banner(banner_payload)
             promoted_gallery = await self._promote_gallery(gallery_payload)
+            promoted_memories = await self._promote_gallery(memory_payload)
+            brochure_url = payload.get("brochure_url")
+            if brochure_url:
+                brochure_url = await self._promote_asset(brochure_url)
             detail = TourDetail(
                 variant_id=variant_id,
                 banner=promoted_banner,
@@ -471,6 +537,9 @@ class AdminTourService:
                 exclusions=normalize_json_payload(payload.get("exclusions")) or [],
                 itinerary=itinerary_payload,
                 route_stops=route_payload,
+                brochure_url=brochure_url,
+                faqs=faq_payload,
+                travel_memories=promoted_memories,
             )
             self.db.add(detail)
             self._sync_departures(
@@ -531,6 +600,20 @@ class AdminTourService:
                 field_name="route",
             )
 
+        if "faqs" in payload:
+            payload["faqs"] = self._sync_nested_collection(
+                detail.faqs if isinstance(detail.faqs, list) else [],
+                normalize_json_payload(payload["faqs"]) or [],
+                field_name="faqs",
+            )
+
+        if "travel_memories" in payload:
+            payload["travel_memories"] = self._sync_nested_collection(
+                detail.travel_memories if isinstance(detail.travel_memories, list) else [],
+                normalize_json_payload(payload["travel_memories"]) or [],
+                field_name="travel_memories",
+            )
+
         departure_payloads = payload.get("departure_dates")
         try:
             for key, value in payload.items():
@@ -548,6 +631,12 @@ class AdminTourService:
                     detail.itinerary = value
                 elif key == "route":
                     detail.route_stops = value
+                elif key == "faqs":
+                    detail.faqs = value
+                elif key == "travel_memories":
+                    detail.travel_memories = await self._promote_gallery(value)
+                elif key == "brochure_url":
+                    detail.brochure_url = await self._promote_asset(value) if value else None
             if departure_payloads is not None:
                 self._sync_departures(
                     detail.variant_id,
@@ -562,7 +651,7 @@ class AdminTourService:
         return detail
 
     @staticmethod
-    def _normalize_banner(value: Any) -> dict[str, str | None]:
+    def _normalize_banner(value: Any) -> dict[str, Any]:
         if value is None:
             return {"image": None, "video": None}
 
@@ -573,13 +662,10 @@ class AdminTourService:
                 detail="Banner must contain image and video fields.",
             )
 
-        return {
-            "image": normalized.get("image"),
-            "video": normalized.get("video"),
-        }
+        return normalized
 
     @classmethod
-    def _update_banner(cls, current: Any, value: Any) -> dict[str, str | None]:
+    def _update_banner(cls, current: Any, value: Any) -> dict[str, Any]:
         if value is None:
             return {"image": None, "video": None}
 
@@ -591,9 +677,7 @@ class AdminTourService:
                 detail="Banner must contain image and video fields.",
             )
 
-        for media_type in ("image", "video"):
-            if media_type in normalized:
-                existing[media_type] = normalized[media_type]
+        existing.update(normalized)
         return existing
 
     def delete_detail(self, detail_id: uuid.UUID) -> TourDetail:
@@ -623,6 +707,8 @@ class AdminTourService:
             destination=destination_name,
             type=item.type,
             description=item.description,
+            seo_title=item.seo_title,
+            seo_description=item.seo_description,
             is_featured=item.is_featured,
             is_active=item.is_active,
         )
@@ -641,6 +727,8 @@ class AdminTourService:
             duration_nights=item.duration_nights,
             list_price=float(item.list_price),
             selling_price=float(item.selling_price),
+            pricing_basis=item.pricing_basis,
+            occupancy_type=item.occupancy_type,
             badge=item.badge,
             is_default=item.is_default,
             is_active=item.is_active,
@@ -726,4 +814,7 @@ class AdminTourService:
             departure_dates=departure_dates,
             itinerary=itinerary,
             route=route,
+            brochure_url=detail.brochure_url,
+            faqs=detail.faqs if isinstance(detail.faqs, list) else [],
+            travel_memories=detail.travel_memories if isinstance(detail.travel_memories, list) else [],
         )

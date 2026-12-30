@@ -1,6 +1,6 @@
 import uuid
 from typing import Any
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship, reconstructor
 from app.models.base import UUIDEntity
@@ -54,6 +54,20 @@ class TourDetail(UUIDEntity):
         nullable=False,
     )  
 
+    brochure_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    faqs: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+    )
+
+    travel_memories: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+    )
+
 # ── Relationships ───────────────────────────────────────────────────────
     variant = relationship(
         "TourVariant",
@@ -69,6 +83,8 @@ class TourDetail(UUIDEntity):
             "exclusions",
             "itinerary",
             "route_stops",
+            "faqs",
+            "travel_memories",
         ):
             if getattr(self, field) is None:
                 setattr(self, field, [])
