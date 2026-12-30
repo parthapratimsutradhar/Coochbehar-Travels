@@ -178,7 +178,9 @@ class ThemeConfig(StrictModel):
     )
     border_radius: int = Field(default=16, ge=0, le=40, alias="borderRadius")
     logo: str = Field(default="", max_length=1000)
+    logo_alt: str = Field(default="", max_length=200, alias="logoAlt")
     favicon: str = Field(default="", max_length=1000)
+    favicon_alt: str = Field(default="", max_length=200, alias="faviconAlt")
     button_style: Literal["rounded", "pill", "square"] = Field(
         default="rounded",
         alias="buttonStyle",
@@ -194,16 +196,31 @@ class ThemeConfig(StrictModel):
 
 class HeroImagesConfig(StrictModel):
     tours: str = Field(default="", max_length=1000)
+    tours_alt: str = Field(default="", max_length=200, alias="toursAlt")
     destinations: str = Field(default="", max_length=1000)
+    destinations_alt: str = Field(default="", max_length=200, alias="destinationsAlt")
     contact: str = Field(default="", max_length=1000)
+    contact_alt: str = Field(default="", max_length=200, alias="contactAlt")
     wishlist: str = Field(default="", max_length=1000)
+    wishlist_alt: str = Field(default="", max_length=200, alias="wishlistAlt")
     referrals: str = Field(default="", max_length=1000)
+    referrals_alt: str = Field(default="", max_length=200, alias="referralsAlt")
     invite: str = Field(default="", max_length=1000)
+    invite_alt: str = Field(default="", max_length=200, alias="inviteAlt")
     leaderboard: str = Field(default="", max_length=1000)
+    leaderboard_alt: str = Field(default="", max_length=200, alias="leaderboardAlt")
 
     @model_validator(mode="after")
     def validate_asset_urls(self):
-        for field_name in type(self).model_fields:
+        for field_name in (
+            "tours",
+            "destinations",
+            "contact",
+            "wishlist",
+            "referrals",
+            "invite",
+            "leaderboard",
+        ):
             setattr(self, field_name, validate_url(getattr(self, field_name)) or "")
         return self
 
@@ -215,6 +232,7 @@ class SeoConfig(StrictModel):
         max_length=320,
     )
     og_image: str = Field(default="https://gantabyaa.com/gantabyaa_og.png", max_length=1000, alias="ogImage")
+    og_image_alt: str = Field(default="", max_length=200, alias="ogImageAlt")
 
     @model_validator(mode="after")
     def validate_og_image(self):
@@ -252,6 +270,7 @@ class HeroProps(StrictModel):
     highlight: str = Field(default="Next Destination", max_length=80)
     subtitle: str = Field(default="", max_length=500)
     image: str = Field(default="", max_length=1000)
+    image_alt: str = Field(default="", max_length=200, alias="imageAlt")
     image_opacity: int = Field(default=55, ge=0, le=100, alias="imageOpacity")
     overlay_opacity: int = Field(default=65, ge=0, le=100, alias="overlayOpacity")
     search_enabled: bool = Field(default=True, alias="searchEnabled")
@@ -415,6 +434,7 @@ class ImageTextProps(StrictModel):
     image: str = Field(default="", max_length=1000)
     image_alt: str = Field(default="", max_length=200, alias="imageAlt")
     video: str = Field(default="", max_length=1000)
+    video_alt: str = Field(default="", max_length=200, alias="videoAlt")
     image_label: str = Field(default="", max_length=120, alias="imageLabel")
     badges: list[str] = Field(default_factory=list, max_length=8)
     actions: list[ActionLink] = Field(default_factory=list, max_length=3)

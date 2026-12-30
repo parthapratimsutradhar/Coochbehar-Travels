@@ -65,6 +65,7 @@ def test_default_config_endpoint_returns_canonical_seed(client):
         "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
         "imageAlt": "A scenic Gantabyaa travel journey",
         "video": "",
+        "videoAlt": "",
         "imageLabel": "Curated travel experiences",
         "badges": [],
         "actions": [],
@@ -295,6 +296,7 @@ def test_draft_promotes_temporary_media_and_saves_metadata(client, monkeypatch):
     config = draft["config"]
     image_text = next(section for section in config["sections"] if section["type"] == "image_text")
     image_text["props"]["image"] = temporary_url
+    image_text["props"]["imageAlt"] = "Admin-selected journey image"
 
     response = test_client.put(
         "/api/v1/admin/home-page/draft",
@@ -315,6 +317,7 @@ def test_draft_promotes_temporary_media_and_saves_metadata(client, monkeypatch):
         assert asset.cdn_path == "homepage-media/0123456789abcdef0123456789abcdef.jpg"
         assert asset.mime_type == "image/jpeg"
         assert asset.file_size == 123
+        assert asset.alt_text == "Admin-selected journey image"
 
 
 def test_home_page_media_endpoint_returns_promoted_url(client, monkeypatch):
@@ -343,6 +346,7 @@ def test_home_page_media_endpoint_returns_promoted_url(client, monkeypatch):
     response = test_client.post(
         "/api/v1/admin/home-page/media",
         files={"file": ("photo.jpg", b"photo", "image/jpeg")},
+        data={"alt_text": "Mountain valley in spring"},
     )
 
     assert response.status_code == 201
@@ -353,6 +357,7 @@ def test_home_page_media_endpoint_returns_promoted_url(client, monkeypatch):
         asset = db.scalar(select(MediaAsset))
         assert asset is not None
         assert asset.url == response.json()["data"]["url"]
+        assert asset.alt_text == "Mountain valley in spring"
 
 
 def test_preview_token_is_no_store_read_only_and_expires(client):

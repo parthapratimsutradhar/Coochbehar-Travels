@@ -73,6 +73,7 @@ class HomePageService:
         expected_row_version: int,
         current_user: Account,
         promoted_media: list[dict[str, Any]] | None = None,
+        media_alt_texts: dict[str, str] | None = None,
     ) -> HomePageVersion:
         draft = self.get_draft(current_user)
         self._assert_current_draft(draft, expected_row_version)
@@ -88,6 +89,7 @@ class HomePageService:
                 existing.url = item["url"]
                 existing.mime_type = item["mime_type"]
                 existing.file_size = item["file_size"]
+                existing.alt_text = item.get("alt_text")
                 existing.uploaded_by_account_id = current_user.id
                 continue
 
@@ -96,9 +98,14 @@ class HomePageService:
                 cdn_path=item["cdn_path"],
                 mime_type=item["mime_type"],
                 file_size=item["file_size"],
+                alt_text=item.get("alt_text"),
                 uploaded_by_account_id=current_user.id,
             ))
             new_promoted_paths.append(item["cdn_path"])
+        for media_url, alt_text in (media_alt_texts or {}).items():
+            asset = self.db.scalar(select(MediaAsset).where(MediaAsset.url == media_url))
+            if asset is not None:
+                asset.alt_text = alt_text
         try:
             self.db.commit()
         except StaleDataError as exc:

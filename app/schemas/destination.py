@@ -10,6 +10,7 @@ class DestinationBase(SchemaBase):
     country: str | None = Field(default=None, max_length=100)
     description: str | None = None
     image_url: str | None = Field(default=None, max_length=1000)
+    image_alt: str | None = Field(default=None, max_length=500)
     is_domestic: bool = True
     is_featured: bool = False
 
@@ -24,6 +25,7 @@ class DestinationUpdate(SchemaBase):
     country: str | None = Field(default=None, max_length=100)
     description: str | None = None
     image_url: str | None = Field(default=None, max_length=1000)
+    image_alt: str | None = Field(default=None, max_length=500)
     is_domestic: bool | None = None
     is_featured: bool | None = None
     is_active: bool | None = None

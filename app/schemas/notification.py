@@ -14,6 +14,7 @@ class NotificationResponse(SchemaBase):
     title: str
     message: str
     image_url: str | None = None
+    image_alt: str | None = None
     action_url: str | None = None
     data: dict[str, Any] | None = None
     is_delivered: bool = False
@@ -44,6 +45,7 @@ class NotificationCreate(SchemaBase):
     title: str = Field(..., min_length=1, max_length=160)
     message: str = Field(..., min_length=1, max_length=5000)
     image_url: str | None = Field(default=None, max_length=1000)
+    image_alt: str | None = Field(default=None, max_length=500)
     action_url: str | None = Field(default=None, max_length=1000)
     data: dict[str, Any] | None = None
     expires_at: datetime | None = None

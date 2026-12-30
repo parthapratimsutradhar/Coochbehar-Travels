@@ -38,6 +38,11 @@ class Notification(BaseEntity):
         nullable=True,
     )
 
+    image_alt: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     action_url: Mapped[str | None] = mapped_column(
         String(1000),
         nullable=True,

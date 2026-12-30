@@ -208,10 +208,16 @@ class DashboardService:
             package_destination.image_url,
             enquiry_package_destination.image_url,
         )
+        destination_image_alt = func.coalesce(
+            enquiry_destination.image_alt,
+            package_destination.image_alt,
+            enquiry_package_destination.image_alt,
+        )
         destination_rows = (
             self.db.query(
                 destination_name.label("name"),
                 destination_image.label("image_url"),
+                destination_image_alt.label("image_alt"),
                 func.count(Booking.id).label("booking_count"),
             )
             .outerjoin(TourPackage, Booking.package_id == TourPackage.id)
@@ -224,7 +230,7 @@ class DashboardService:
                 enquiry_package.destination_id == enquiry_package_destination.id,
             )
             .filter(destination_id.is_not(None))
-            .group_by(destination_id, destination_name, destination_image)
+            .group_by(destination_id, destination_name, destination_image, destination_image_alt)
             .order_by(func.count(Booking.id).desc())
             .limit(5)
             .all()
@@ -235,6 +241,7 @@ class DashboardService:
                 "rank": index + 1,
                 "name": row.name,
                 "image_url": row.image_url,
+                "image_alt": row.image_alt,
                 "total_bookings": int(row.booking_count),
             }
             for index, row in enumerate(destination_rows)

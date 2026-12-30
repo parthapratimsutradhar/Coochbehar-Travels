@@ -18,12 +18,19 @@
   },
   "heroImages": {
     "tours": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
+    "toursAlt": "Travelers exploring a scenic destination",
     "destinations": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
+    "destinationsAlt": "A scenic landscape destination",
     "contact": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
+    "contactAlt": "Scenic travel landscape",
     "wishlist": "https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=2000&q=90",
+    "wishlistAlt": "Scenic destination saved for a future trip",
     "referrals": "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=2000&q=90",
+    "referralsAlt": "Friends enjoying a trip together",
     "invite": "https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=2000&q=90",
-    "leaderboard": "/hero-landscape.svg"
+    "inviteAlt": "Scenic travel destination",
+    "leaderboard": "/hero-landscape.svg",
+    "leaderboardAlt": "Illustrated mountain landscape"
   },
   "sections": [
     {
@@ -42,6 +49,7 @@
         "highlight": "Next Destination",
         "subtitle": "Thoughtfully planned domestic & international tours, customized itineraries, and unforgettable travel experiences.",
         "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
+        "imageAlt": "A scenic Gantabyaa travel journey",
         "imageOpacity": 55,
         "overlayOpacity": 65,
         "searchEnabled": true,
@@ -102,6 +110,7 @@
         "image": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=2000&q=90",
         "imageAlt": "A scenic Gantabyaa travel journey",
         "video": "",
+        "videoAlt": "",
         "imageLabel": "Curated travel experiences",
         "badges": [],
         "actions": []

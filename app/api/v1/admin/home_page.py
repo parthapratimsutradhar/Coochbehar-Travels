@@ -60,7 +60,7 @@ async def _promote_temporary_home_page_media(
     promoted_media: list[dict[str, Any]] = []
     promoted_urls: dict[str, str] = {}
 
-    async def promote_value(value: Any) -> Any:
+    async def promote_value(value: Any, alt_text: str | None = None) -> Any:
         if isinstance(value, str):
             if not is_temporary_cdn_reference(value):
                 return value
@@ -72,20 +72,44 @@ async def _promote_temporary_home_page_media(
                     "cdn_path": promoted["path"],
                     "mime_type": promoted["content_type"],
                     "file_size": promoted["bytes"],
+                    "alt_text": alt_text,
                 })
             return promoted_urls[value]
         if isinstance(value, dict):
-            for key, item in value.items():
-                value[key] = await promote_value(item)
+            for key, item in list(value.items()):
+                related_alt = value.get(f"{key}Alt")
+                value[key] = await promote_value(
+                    item,
+                    related_alt if isinstance(related_alt, str) else alt_text,
+                )
             return value
         if isinstance(value, list):
             for index, item in enumerate(value):
-                value[index] = await promote_value(item)
+                value[index] = await promote_value(item, alt_text)
             return value
         return value
 
     await promote_value(config)
     return promoted_media
+
+
+def _collect_media_alt_texts(config: dict[str, Any]) -> dict[str, str]:
+    media_alt_texts: dict[str, str] = {}
+
+    def collect(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, alt_text in value.items():
+                if key.endswith("Alt") and isinstance(alt_text, str):
+                    media_url = value.get(key[:-3])
+                    if isinstance(media_url, str) and media_url:
+                        media_alt_texts[media_url] = alt_text
+                collect(alt_text)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+
+    collect(config)
+    return media_alt_texts
 
 
 @router.get(
@@ -141,11 +165,13 @@ async def update_home_page_draft(
 ):
     config = _validated_config(payload.config)
     promoted_media = await _promote_temporary_home_page_media(config)
+    media_alt_texts = _collect_media_alt_texts(config)
     draft = HomePageService(db).update_draft(
         config=config,
         expected_row_version=payload.row_version,
         current_user=current_user,
         promoted_media=promoted_media,
+        media_alt_texts=media_alt_texts,
     )
     return SuccessResponse(
         message="Home page draft saved successfully",

@@ -45,6 +45,8 @@ class AdminTourVariantItem(SchemaBase):
 class BannerPayload(SchemaBase):
     image: str | None = None
     video: str | None = None
+    image_alt: str | None = None
+    video_alt: str | None = None
 
     model_config = ConfigDict(extra="allow")
 
@@ -180,7 +182,7 @@ class TourDetailCreateRequest(SchemaBase):
         json_schema_extra={
             "example": {
                 "variant_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                "banner": {"image": "string", "video": "string"},
+                "banner": {"image": "string", "video": "string", "image_alt": "string", "video_alt": "string"},
                 "gallery": [
                     {
                         "id": "string",
@@ -229,7 +231,7 @@ class TourDetailUpdateRequest(SchemaBase):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "banner": {"image": "string", "video": "string"},
+                "banner": {"image": "string", "video": "string", "image_alt": "string", "video_alt": "string"},
                 "gallery": [
                     {
                         "id": "string",

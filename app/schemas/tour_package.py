@@ -17,6 +17,8 @@ class BannerResponse(SchemaBase):
 
     image: str | None = None
     video: str | None = None
+    image_alt: str | None = None
+    video_alt: str | None = None
 
 
 class TourPackageSelectionVariant(SchemaBase):

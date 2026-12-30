@@ -52,6 +52,7 @@ class TopDestination(SchemaBase):
     rank: int
     name: str
     image_url: str | None = None
+    image_alt: str | None = None
     total_bookings: int
 
 

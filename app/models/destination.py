@@ -33,6 +33,10 @@ class Destination(ActiveEntity):
         String(1000)
     )
 
+    image_alt: Mapped[str | None] = mapped_column(
+        Text
+    )
+
     is_domestic: Mapped[bool] = mapped_column(
         Boolean, 
         nullable=False, 

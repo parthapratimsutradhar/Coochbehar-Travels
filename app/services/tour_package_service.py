@@ -402,9 +402,30 @@ class TourPackageService:
             return {
                 "image": banner.get("cover_image") or banner.get("url") or banner.get("image") or banner.get("src"),
                 "video": banner.get("video") or banner.get("video_url"),
+                "image_alt": TourPackageService._banner_alt(banner, "image"),
+                "video_alt": TourPackageService._banner_alt(banner, "video"),
             }
         if isinstance(banner, str):
-            return {"image": banner, "video": None}
+            return {"image": banner, "video": None, "image_alt": None, "video_alt": None}
+        return None
+
+    @staticmethod
+    def _banner_alt(banner: dict[str, Any], media_type: str) -> str | None:
+        alt_text = banner.get(f"{media_type}_alt") or banner.get(f"{media_type}Alt")
+        if alt_text:
+            return alt_text
+        items = banner.get("items")
+        if isinstance(items, list):
+            return next(
+                (
+                    item.get("alt")
+                    for item in items
+                    if isinstance(item, dict)
+                    and item.get("type") == media_type
+                    and item.get("alt")
+                ),
+                None,
+            )
         return None
 
     @staticmethod
@@ -469,9 +490,11 @@ class TourPackageService:
                 banner_value = {
                     "image": banner_image,
                     "video": banner_video,
+                    "image_alt": self._banner_alt(details.banner, "image"),
+                    "video_alt": self._banner_alt(details.banner, "video"),
                 }
             elif isinstance(details.banner, str):
-                banner_value = {"image": details.banner, "video": None}
+                banner_value = {"image": details.banner, "video": None, "image_alt": None, "video_alt": None}
             else:
                 banner_value = None
 

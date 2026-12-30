@@ -36,6 +36,7 @@ async def create_notifications(
         title=item.title,
         message=item.message,
         image_url=item.image_url,
+        image_alt=item.image_alt,
         action_url=item.action_url,
         data=item.data,
         expires_at=item.expires_at,

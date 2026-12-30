@@ -227,9 +227,11 @@ class BookingResponse(SchemaBase):
                 banner = {
                     "image": raw_banner.get("image"),
                     "video": raw_banner.get("video"),
+                    "image_alt": raw_banner.get("image_alt") or raw_banner.get("imageAlt"),
+                    "video_alt": raw_banner.get("video_alt") or raw_banner.get("videoAlt"),
                 }
             elif raw_banner is not None:
-                banner = {"image": str(raw_banner), "video": None}
+                banner = {"image": str(raw_banner), "video": None, "image_alt": None, "video_alt": None}
 
         enquiry_destination_name = None
         if enquiry is not None:
