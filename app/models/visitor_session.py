@@ -54,6 +54,7 @@ class VisitorSession(UUIDEntity):
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+        index=True,
     )
 
     ended_at: Mapped[datetime | None] = mapped_column(

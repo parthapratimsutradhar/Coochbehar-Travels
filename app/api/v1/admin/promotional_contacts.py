@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin_only
+from app.api.deps import get_current_admin_or_staff
 from app.db.database import get_db
 from app.models.account import Account
 from app.models.promonal_contact import PromonalContact
@@ -45,7 +45,7 @@ def list_promotional_contacts(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     search: str | None = Query(None),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -77,7 +77,7 @@ def list_promotional_contacts(
 )
 def create_promotional_contact(
     payload: PromotionalContactCreate,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -93,7 +93,7 @@ def create_promotional_contact(
 def update_promotional_contact(
     contact_id: UUID,
     payload: PromotionalContactUpdate,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -110,7 +110,7 @@ def update_promotional_contact(
 )
 def delete_promotional_contact(
     contact_id: UUID,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -123,7 +123,7 @@ def delete_promotional_contact(
 def export_promotional_contacts(
     format: Literal["json", "csv", "xlsx"] = "json",
     search: str | None = Query(None),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -153,7 +153,7 @@ def export_promotional_contacts(
 async def import_promotional_contacts(
     file: UploadFile = File(...),
     format: Annotated[Literal["json", "csv", "xlsx"], Query()] = "csv",
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -189,7 +189,7 @@ async def import_promotional_contacts(
 @router.get("/{contact_id}", response_model=SuccessResponse[PromotionalContactResponse])
 def get_promotional_contact(
     contact_id: UUID,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user

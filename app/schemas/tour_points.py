@@ -21,13 +21,13 @@ class TourPointConfigurationUpdate(SchemaBase):
 
 class LeaderboardConfigurationUpdate(SchemaBase):
     enabled: bool
-    start_date: date
-    end_date: date
+    start_date: date | None = None
+    end_date: date | None = None
     event_name: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def validate_date_range(self):
-        if self.end_date < self.start_date:
+        if self.start_date is not None and self.end_date is not None and self.end_date < self.start_date:
             raise ValueError("End date must be on or after start date")
         return self
 

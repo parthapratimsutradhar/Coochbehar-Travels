@@ -93,7 +93,7 @@
       }
     },
     {
-      "id": "00000000-0000-4000-8000-000000000009",
+      "id": "00000000-0000-4000-8000-000000000003",
       "enabled": true,
       "order": 2,
       "schedule": null,
@@ -135,9 +135,9 @@
       }
     },
     {
-      "id": "00000000-0000-4000-8000-000000000006",
+      "id": "00000000-0000-4000-8000-000000000005",
       "enabled": true,
-      "order": 5,
+      "order": 4,
       "schedule": null,
       "devices": {
         "desktop": true,
@@ -157,9 +157,9 @@
       }
     },
     {
-      "id": "00000000-0000-4000-8000-000000000007",
+      "id": "00000000-0000-4000-8000-000000000006",
       "enabled": true,
-      "order": 4,
+      "order": 5,
       "schedule": null,
       "devices": {
         "desktop": true,
@@ -179,7 +179,7 @@
       }
     },
     {
-      "id": "00000000-0000-4000-8000-000000000008",
+      "id": "00000000-0000-4000-8000-000000000007",
       "enabled": true,
       "order": 6,
       "schedule": null,
@@ -221,7 +221,7 @@
       }
     },
     {
-      "id": "00000000-0000-4000-8000-000000000005",
+      "id": "00000000-0000-4000-8000-000000000008",
       "enabled": true,
       "order": 7,
       "schedule": null,
@@ -252,6 +252,43 @@
           }
         ],
         "style": "light"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "enabled": true,
+      "order": 8,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "feature_grid",
+      "props": {
+        "eyebrow": "Why Gantabyaa",
+        "title": "Travel With Complete Confidence",
+        "items": [
+          {
+            "icon": "Award",
+            "title": "Trusted experience",
+            "description": "Travel with experienced people who care."
+          }
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "enabled": true,
+      "order": 9,
+      "schedule": null,
+      "devices": {
+        "desktop": true,
+        "mobile": true
+      },
+      "type": "rich_text",
+      "props": {
+        "html": "",
+        "alignment": "left"
       }
     }
   ]

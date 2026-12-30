@@ -129,6 +129,15 @@ def test_draft_isolation_publish_archive_restore_and_audit(client):
     assert stale_save.status_code == 409
 
     actor["user"] = _account(AccountRole.STAFF)
+    staff_draft = test_client.get("/api/v1/admin/home-page/draft")
+    assert staff_draft.status_code == 403
+    staff_default = test_client.get("/api/v1/admin/home-page/default")
+    assert staff_default.status_code == 403
+    staff_save = test_client.put(
+        "/api/v1/admin/home-page/draft",
+        json={"config": _config("#333333"), "rowVersion": 2},
+    )
+    assert staff_save.status_code == 403
     staff_publish = test_client.post(
         "/api/v1/admin/home-page/publish",
         json={"rowVersion": 2},

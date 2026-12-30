@@ -228,14 +228,20 @@ class QuotationCustomerSummaryResponse(SchemaBase):
 
 
 class QuotationPackageSummaryResponse(SchemaBase):
-    name: str
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str = Field(validation_alias=AliasChoices("name", "title"))
 
 
 class QuotationVariantSummaryResponse(SchemaBase):
+    model_config = ConfigDict(from_attributes=True)
+
     name: str
 
 
 class QuotationDestinationSummaryResponse(SchemaBase):
+    model_config = ConfigDict(from_attributes=True)
+
     name: str
 
 

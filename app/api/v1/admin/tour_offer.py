@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin_only
+from app.api.deps import get_current_admin_only, get_current_admin_or_staff
 from app.core.enums import OfferStatus
 from app.db.database import get_db
 from app.models.account import Account
@@ -47,7 +47,7 @@ def create_offer(
 def list_offers(
     status: OfferStatus | None = Query(default=None),
     db: Session = Depends(get_db),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
 ):
     del current_user
     offers = TourOfferService(db).list_offers(status=status)
@@ -82,7 +82,7 @@ def update_offer(
 def list_offer_variants(
     offer_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
 ):
     del current_user
     offer = TourOfferService(db).get_offer(offer_id)
@@ -119,7 +119,7 @@ def update_offer_variants(
 def list_offer_bookings(
     offer_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
 ):
     del current_user
     bookings = TourOfferService(db).list_bookings(offer_id)

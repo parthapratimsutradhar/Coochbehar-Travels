@@ -27,9 +27,7 @@ class AdminAccountService:
             return
 
         if current_user.role == AccountRole.STAFF:
-            if account.id != current_user.id or account.role == AccountRole.ADMIN:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=AccessError.ADMIN_REQUIRED)
-            return
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=AccessError.ADMIN_REQUIRED)
 
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=AccessError.ADMIN_REQUIRED)
 

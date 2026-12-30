@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin_only
+from app.api.deps import get_current_admin_only, get_current_admin_or_staff
 from app.core.enums import ReferralStatus
 from app.db.database import get_db
 from app.models.account import Account
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/admin/referrals", tags=["Admin - Referrals"])
     summary="Get the default referral reward configuration",
 )
 def get_referral_config(
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -65,7 +65,7 @@ def list_referrals(
     page_size: int = Query(10, ge=1, le=100),
     status: ReferralStatus | None = Query(None),
     search: str | None = Query(None),
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     del current_user
@@ -101,7 +101,7 @@ def list_referrals(
 def update_referral(
     referral_id: uuid.UUID,
     payload: ReferralManualUpdateRequest,
-    current_user: Account = Depends(get_current_admin_only),
+    current_user: Account = Depends(get_current_admin_or_staff),
     db: Session = Depends(get_db),
 ):
     service = ReferralService(db)

@@ -49,7 +49,16 @@ router = APIRouter(
     tags=["Admin - Analytics & Visitor Intelligence"],
 )
 
-DateFilterLiteral = Literal["today", "yesterday", "7d", "30d", "90d"]
+DateFilterLiteral = Literal[
+    "today",
+    "yesterday",
+    "this_week",
+    "this_month",
+    "7d",
+    "30d",
+    "60d",
+    "90d",
+]
 
 
 def _visitor_response(visitor: Visitor) -> VisitorResponse:
@@ -76,6 +85,14 @@ def _date_range(date_filter: str) -> tuple[datetime, datetime]:
     if date_filter == "yesterday":
         y = today_start - timedelta(days=1)
         return y, today_start
+    if date_filter == "this_week":
+        week_start = today_start - timedelta(days=now.weekday())
+        return week_start, today_end
+    if date_filter == "this_month":
+        month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+        return month_start, today_end
+    if date_filter == "60d":
+        return today_start - timedelta(days=60), today_end
     if date_filter == "7d":
         return today_start - timedelta(days=7), today_end
     if date_filter == "30d":
@@ -291,16 +308,21 @@ def get_analytics_stats(
     description="Returns top-level telemetry metrics: visitors today, active sessions, events today, avg lead score.",
 )
 def get_analytics_overview(
+    date_filter: DateFilterLiteral = Query("30d", description="today | yesterday | 7d | 30d | 90d"),
     db: Session = Depends(get_db),
     current_user: Account = Depends(get_current_admin_or_staff),
 ):
     now = datetime.now(timezone.utc)
     today_start = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
+    start, end = _date_range(date_filter)
 
-    total_visitors = db.execute(select(func.count(Visitor.id))).scalar_one() or 0
-    visitors_today = db.execute(
-        select(func.count(Visitor.id)).where(Visitor.first_seen >= today_start)
+    total_visitors = db.execute(
+        select(func.count(Visitor.id)).where(
+            Visitor.first_seen >= start,
+            Visitor.first_seen <= end,
+        )
     ).scalar_one() or 0
+    visitors_today = total_visitors
 
     session_cutoff = now - timedelta(minutes=30)
     active_sessions = db.execute(
@@ -310,13 +332,25 @@ def get_analytics_overview(
         )
     ).scalar_one() or 0
 
-    events_today = db.execute(
-        select(func.count(VisitorEvent.id)).where(VisitorEvent.created_at >= today_start)
+    events_in_period = db.execute(
+        select(func.count(VisitorEvent.id)).where(
+            VisitorEvent.created_at >= start,
+            VisitorEvent.created_at <= end,
+        )
     ).scalar_one() or 0
 
-    avg_score = db.execute(select(func.avg(Lead.lead_score))).scalar_one() or 0.0
+    avg_score = db.execute(
+        select(func.avg(Lead.lead_score)).where(
+            Lead.created_at >= start,
+            Lead.created_at <= end,
+        )
+    ).scalar_one() or 0.0
     high_intent_count = db.execute(
-        select(func.count(Lead.id)).where(Lead.lead_score >= 20)
+        select(func.count(Lead.id)).where(
+            Lead.created_at >= start,
+            Lead.created_at <= end,
+            Lead.lead_score >= 20,
+        )
     ).scalar_one() or 0
 
     return SuccessResponse(
@@ -325,7 +359,7 @@ def get_analytics_overview(
             total_visitors=total_visitors,
             visitors_today=visitors_today,
             active_sessions=active_sessions,
-            total_events_today=events_today,
+            total_events_today=events_in_period,
             average_lead_score=round(float(avg_score), 2),
             high_intent_visitors_count=high_intent_count,
         ),
@@ -634,17 +668,37 @@ def get_utm_performance(
     results = db.execute(stmt).all()
     items: list[UtmPerformanceItem] = []
 
+    conversion_results = db.execute(
+        select(
+            VisitorSession.utm_source,
+            VisitorSession.utm_medium,
+            VisitorSession.utm_campaign,
+            func.count(VisitorEvent.id).label("conversion_count"),
+        )
+        .join(VisitorEvent, VisitorEvent.session_id == VisitorSession.id)
+        .where(
+            VisitorSession.started_at >= start,
+            VisitorSession.started_at <= end,
+            VisitorEvent.created_at >= start,
+            VisitorEvent.created_at <= end,
+            VisitorEvent.event_name.in_(["enquiry_submit", "booking_enquiry", "custom_tour_request"]),
+        )
+        .group_by(
+            VisitorSession.utm_source,
+            VisitorSession.utm_medium,
+            VisitorSession.utm_campaign,
+        )
+    ).all()
+    conversions_by_key = {
+        (row.utm_source, row.utm_medium, row.utm_campaign): row.conversion_count
+        for row in conversion_results
+    }
+
     for row in results:
-        conversions = db.execute(
-            select(func.count(VisitorEvent.id))
-            .join(VisitorSession, VisitorEvent.session_id == VisitorSession.id)
-            .where(
-                VisitorSession.utm_source == row.utm_source,
-                VisitorSession.utm_medium == row.utm_medium,
-                VisitorSession.utm_campaign == row.utm_campaign,
-                VisitorEvent.event_name.in_(["enquiry_submit", "booking_enquiry", "custom_tour_request"]),
-            )
-        ).scalar_one() or 0
+        conversions = conversions_by_key.get(
+            (row.utm_source, row.utm_medium, row.utm_campaign),
+            0,
+        )
 
         items.append(
             UtmPerformanceItem(
@@ -707,9 +761,11 @@ def get_top_events(
     summary="Lead score distribution breakdown",
 )
 def get_lead_score_distribution(
+    date_filter: DateFilterLiteral = Query("30d", description="today | yesterday | 7d | 30d | 90d"),
     db: Session = Depends(get_db),
     current_user: Account = Depends(get_current_admin_or_staff),
 ):
+    start, end = _date_range(date_filter)
     ranges = [
         ("0-5 (Cold)", 0, 5),
         ("6-15 (Warm)", 6, 15),
@@ -720,7 +776,10 @@ def get_lead_score_distribution(
     for label, min_val, max_val in ranges:
         cnt = db.execute(
             select(func.count(Lead.id)).where(
-                Lead.lead_score >= min_val, Lead.lead_score <= max_val
+                Lead.created_at >= start,
+                Lead.created_at <= end,
+                Lead.lead_score >= min_val,
+                Lead.lead_score <= max_val,
             )
         ).scalar_one() or 0
         items.append(LeadScoreDistributionItem(score_range=label, count=cnt))

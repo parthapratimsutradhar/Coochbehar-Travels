@@ -67,6 +67,7 @@ class Visitor(UUIDEntity):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+        index=True,
     )
 
     last_seen: Mapped[datetime] = mapped_column(

@@ -260,7 +260,7 @@ def test_admin_cannot_update_another_admin_account(client, admin_user, second_ad
     assert response.status_code == 403
 
 
-def test_staff_can_update_only_own_account(client, staff_user, second_staff_user):
+def test_staff_cannot_update_any_staff_account(client, staff_user, second_staff_user):
     auth_header = {"Authorization": f"Bearer {make_token(staff_user)}"}
 
     own_response = client.patch(
@@ -268,7 +268,7 @@ def test_staff_can_update_only_own_account(client, staff_user, second_staff_user
         json={"name": "My Updated Name"},
         headers=auth_header,
     )
-    assert own_response.status_code == 200
+    assert own_response.status_code == 403
 
     other_response = client.patch(
         f"/api/v1/admin/account/{second_staff_user.id}",
@@ -304,6 +304,103 @@ def test_admin_can_deactivate_staff_account(client, admin_user, staff_user, db_s
     assert response.status_code == 200
     assert response.json()["message"] == "User deleted successfully."
     assert db_session.get(Account, staff_user.id).is_active is False
+
+ 
+def test_staff_can_list_create_view_and_update_customers(client, staff_user, db_session):
+    auth_header = {"Authorization": f"Bearer {make_token(staff_user)}"}
+
+    list_response = client.get("/api/v1/admin/customers", headers=auth_header)
+    assert list_response.status_code == 200
+
+    create_response = client.post(
+        "/api/v1/admin/customers",
+        headers=auth_header,
+        json={
+            "name": "Staff Managed Customer",
+            "email": "staff.managed.customer@example.com",
+            "mobile": "+919000000098",
+        },
+    )
+    assert create_response.status_code == 201
+
+    customer = db_session.query(Account).filter_by(
+        email="staff.managed.customer@example.com"
+    ).one()
+
+    detail_response = client.get(
+        f"/api/v1/admin/customers/{customer.id}",
+        headers=auth_header,
+    )
+    assert detail_response.status_code == 200
+
+    update_response = client.patch(
+        f"/api/v1/admin/customers/{customer.id}",
+        headers=auth_header,
+        json={"name": "Updated By Staff"},
+    )
+    assert update_response.status_code == 200
+    db_session.refresh(customer)
+    assert customer.name == "Updated By Staff"
+
+    delete_response = client.delete(
+        f"/api/v1/admin/customers/{customer.id}",
+        headers=auth_header,
+    )
+    assert delete_response.status_code == 403
+
+
+def test_staff_can_view_config_list_and_manually_update_referrals(client, staff_user, db_session):
+    auth_header = {"Authorization": f"Bearer {make_token(staff_user)}"}
+
+    config_response = client.get(
+        "/api/v1/admin/referrals/config",
+        headers=auth_header,
+    )
+    assert config_response.status_code == 200
+
+    list_response = client.get(
+        "/api/v1/admin/referrals",
+        headers=auth_header,
+    )
+    assert list_response.status_code == 200
+
+    referrer = Account(
+        account_code="CUS-REFERRER-STAFF",
+        name="Referrer",
+        role=AccountRole.CUSTOMER,
+        is_active=True,
+    )
+    referred = Account(
+        account_code="CUS-REFERRED-STAFF",
+        name="Referred",
+        role=AccountRole.CUSTOMER,
+        is_active=True,
+    )
+    db_session.add_all([referrer, referred])
+    db_session.flush()
+
+    referral = Referral(
+        referrer_customer_id=referrer.id,
+        referred_customer_id=referred.id,
+        status=ReferralStatus.REGISTERED,
+    )
+    db_session.add(referral)
+    db_session.commit()
+    db_session.refresh(referral)
+
+    update_response = client.patch(
+        f"/api/v1/admin/referrals/{referral.id}",
+        headers=auth_header,
+        json={"status": "REWARD_ELIGIBLE", "reward_amount": "750.00"},
+    )
+    assert update_response.status_code == 200
+
+    config_update_response = client.patch(
+        "/api/v1/admin/referrals/config",
+        headers=auth_header,
+        json={"default_reward_amount": "900.00", "booking_window_days": 45},
+    )
+    assert config_update_response.status_code == 403
 
 
 def test_admin_can_fetch_customer_detail_even_when_customer_is_inactive(client, admin_user, db_session):
@@ -461,15 +558,33 @@ def test_admin_list_accounts_excludes_current_admin_from_results(client, admin_u
     assert admin_user.email not in emails
 
 
-def test_staff_cannot_deactivate_any_account(client, staff_user, admin_user, db_session):
+def test_staff_cannot_deactivate_any_account(client, staff_user, second_staff_user, admin_user, db_session):
     auth_header = {"Authorization": f"Bearer {make_token(staff_user)}"}
     raw_otp = request_otp_for_delete(db_session, staff_user.email)
 
-    response = client.request(
+    own_response = client.request(
         "DELETE",
         f"/api/v1/admin/account/{staff_user.id}",
         json={"identifier": staff_user.email, "otp": raw_otp},
         headers={**auth_header, "Content-Type": "application/json"},
     )
 
-    assert response.status_code == 403
+    assert own_response.status_code == 403
+
+    other_staff_response = client.request(
+        "DELETE",
+        f"/api/v1/admin/account/{second_staff_user.id}",
+        json={"identifier": staff_user.email, "otp": raw_otp},
+        headers={**auth_header, "Content-Type": "application/json"},
+    )
+
+    assert other_staff_response.status_code == 403
+
+    admin_response = client.request(
+        "DELETE",
+        f"/api/v1/admin/account/{admin_user.id}",
+        json={"identifier": staff_user.email, "otp": raw_otp},
+        headers={**auth_header, "Content-Type": "application/json"},
+    )
+
+    assert admin_response.status_code == 403

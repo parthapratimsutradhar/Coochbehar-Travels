@@ -78,6 +78,7 @@ def list_quotations(
 	)
 	total_pages = result.get("total_pages", 0)
 	return PaginatedResponse(
+		message="Items fetched successfully",
 		data=[QuotationListResponse.model_validate(item) for item in result["items"]],
 		pagination=PaginationMeta(
 			current_page=page,

@@ -11,7 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.api.deps import get_current_admin_only
+from app.api.deps import get_current_admin_or_staff
 from app.api.v1.admin.promotional_contacts import router
 from app.db.database import get_db
 from app.models.base import Base
@@ -29,7 +29,7 @@ def client():
         test_app = FastAPI()
         test_app.include_router(router, prefix="/api/v1")
         test_app.dependency_overrides[get_db] = lambda: db
-        test_app.dependency_overrides[get_current_admin_only] = lambda: object()
+        test_app.dependency_overrides[get_current_admin_or_staff] = lambda: object()
         with TestClient(test_app) as test_client:
             yield test_client
     Base.metadata.drop_all(bind=engine)

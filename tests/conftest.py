@@ -1,5 +1,8 @@
 import json
+import os
 import sqlite3
+
+os.environ["IS_DEVELOPMENT"] = "true"
 
 from sqlalchemy import ARRAY
 from sqlalchemy.dialects.postgresql import JSONB, ARRAY as PG_ARRAY

@@ -431,6 +431,7 @@ class TourPackageService:
     @staticmethod
     def _summarize_variant(variant: TourVariant) -> dict[str, Any]:
         return {
+            "id": variant.id,
             "slug": variant.slug,
             "name": variant.name,
             "season_name": variant.season_name,
