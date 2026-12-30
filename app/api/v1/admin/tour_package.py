@@ -63,6 +63,25 @@ def list_admin_tour_packages(
     )
 
 
+@router.get(
+    "/{tour_package_id}",
+    response_model=SuccessResponse[AdminTourPackageItem],
+    summary="Get a tour package",
+)
+def get_admin_tour_package(
+    tour_package_id: uuid.UUID,
+    current_user: Account = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    del current_user
+    service = AdminTourService(db)
+    package = service.get_package(tour_package_id)
+    return SuccessResponse(
+        message="Item fetched successfully",
+        data=AdminTourService._package_to_response(package),
+    )
+
+
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,

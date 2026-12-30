@@ -183,6 +183,14 @@ def test_staff_can_list_tour_packages_and_variant_details(client, staff_user, db
     assert package_list.status_code == 200
     assert package_list.json()["data"][0]["title"] == "Test Tour Package"
 
+    package_detail = client.get(
+        f"/api/v1/admin/tour-packages/{package.id}",
+        headers=auth_header,
+    )
+    assert package_detail.status_code == 200
+    assert package_detail.json()["data"]["id"] == str(package.id)
+    assert package_detail.json()["data"]["destination"] == "Darjeeling"
+
     variant_list = client.get(
         f"/api/v1/admin/tour-packages/{package.id}/variants",
         headers=auth_header,
