@@ -1,7 +1,6 @@
 import uuid
-from sqlalchemy import String, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.core.enums import AccountRole
