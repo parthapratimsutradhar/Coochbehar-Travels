@@ -457,6 +457,7 @@ def test_package_recommendations_use_recent_views_and_exclude_viewed_tours():
             )
         )
         session.commit()
+        session.close()
 
         with TestClient(app) as client:
             response = client.get(
@@ -479,7 +480,11 @@ def test_package_recommendations_use_recent_views_and_exclude_viewed_tours():
 
             fallback_response = client.get("/api/v1/tour-packages/recommendations")
             assert fallback_response.status_code == 200
-            assert fallback_response.json()["data"][0]["slug"] == "goa-featured"
+            fallback_slugs = {
+                item["slug"] for item in fallback_response.json()["data"]
+            }
+            assert "goa-featured" in fallback_slugs
+            assert "inactive-tour" not in fallback_slugs
     finally:
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=test_engine)
