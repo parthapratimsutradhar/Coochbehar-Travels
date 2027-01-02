@@ -106,7 +106,13 @@ def create_package_and_variants():
             variant_id=default_variant.id,
             banner={"url": "https://example.com/default-banner.jpg"},
             gallery=[{"url": "https://example.com/img1.jpg"}],
-            highlights=[{"text": "Snow views"}],
+            highlights=[{
+                "text": "Snow views",
+                "photos": [
+                    "https://example.com/snow-1.jpg",
+                    {"url": "https://example.com/snow-2.jpg"},
+                ],
+            }],
             inclusions=["Stay", "Meals"],
             exclusions=["Flights"],
             itinerary=[{"day": 1, "description": "Arrival"}],
@@ -321,6 +327,10 @@ def test_tour_package_endpoints_return_default_variant_data():
     }
     assert detail_data["gallery"][0]["url"] == "https://example.com/img1.jpg"
     assert detail_data["highlights"][0]["text"] == "Snow views"
+    assert detail_data["highlights"][0]["photos"] == [
+        "https://example.com/snow-1.jpg",
+        "https://example.com/snow-2.jpg",
+    ]
     assert detail_data["departure_dates"] == []
     assert detail_data["route"][0]["city"] == "Shimla"
 

@@ -40,6 +40,39 @@ class TourPackageService:
     def __init__(self, db: Session) -> None:
         self.repo = TourPackageRepository(db)
 
+    @staticmethod
+    def _normalize_highlight_photos(item: dict[str, Any]) -> list[str]:
+        raw_photos: list[Any] = []
+        for key in ("photos", "images", "pictures"):
+            candidate = item.get(key)
+            if isinstance(candidate, list) and candidate:
+                raw_photos = candidate
+                break
+        if not raw_photos:
+            return []
+
+        photos: list[str] = []
+        for photo in raw_photos:
+            if isinstance(photo, str):
+                url = photo
+            elif isinstance(photo, dict):
+                url = (
+                    photo.get("url")
+                    or photo.get("src")
+                    or photo.get("image")
+                    or photo.get("image_url")
+                    or photo.get("imageUrl")
+                    or ""
+                )
+            else:
+                continue
+            normalized_url = str(url).strip()
+            if normalized_url:
+                photos.append(normalized_url)
+                if len(photos) == 3:
+                    break
+        return photos
+
     def list_packages(
         self,
         page: int,
@@ -348,6 +381,7 @@ class TourPackageService:
             TourDetailHighlightItem(
                 id=str(item.get("id") or f"h{index + 1}"),
                 text=str(item.get("text") or item.get("title") or ""),
+                photos=self._normalize_highlight_photos(item),
             )
             if isinstance(item, dict)
             else TourDetailHighlightItem(id=f"h{index + 1}", text=str(item))
