@@ -408,6 +408,44 @@ def test_tour_package_endpoints_return_default_variant_data():
     app.dependency_overrides.clear()
 
 
+def test_variant_detail_preserves_multi_currency_person_pricing():
+    setup_db()
+    app.dependency_overrides[get_db] = override_db
+
+    try:
+        create_package_and_variants()
+        pricing = [{
+            "persons": 2,
+            "occupancy_type": "Double/Twin/Triple sharing",
+            "list_price": 125000,
+            "selling_price": 120000,
+            "list_price_usd": 1250,
+            "selling_price_usd": 1200,
+        }]
+        session = TestingSessionLocal()
+        variant = session.query(TourVariant).filter_by(slug="honeymoon-summer").one()
+        variant.person_pricing = pricing
+        session.commit()
+        session.close()
+
+        with TestClient(app) as client:
+            response = client.get(
+                "/api/v1/tour-packages/himachal-summer/variants/honeymoon-summer"
+            )
+
+        assert response.status_code == 200
+        assert response.json()["data"]["variant"]["person_pricing"] == [{
+            **pricing[0],
+            "list_price": 125000.0,
+            "selling_price": 120000.0,
+            "list_price_usd": 1250.0,
+            "selling_price_usd": 1200.0,
+        }]
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
+
+
 def test_package_recommendations_use_recent_views_and_exclude_viewed_tours():
     setup_db()
     app.dependency_overrides[get_db] = override_db
