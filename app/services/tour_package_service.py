@@ -32,6 +32,7 @@ from app.schemas.tour_package import (
     TourDetailRouteItem,
     TourSeasonResponse,
 )
+from app.utils.tour_highlights import normalize_tour_highlight
 
 
 class TourPackageService:
@@ -39,39 +40,6 @@ class TourPackageService:
 
     def __init__(self, db: Session) -> None:
         self.repo = TourPackageRepository(db)
-
-    @staticmethod
-    def _normalize_highlight_photos(item: dict[str, Any]) -> list[str]:
-        raw_photos: list[Any] = []
-        for key in ("photos", "images", "pictures"):
-            candidate = item.get(key)
-            if isinstance(candidate, list) and candidate:
-                raw_photos = candidate
-                break
-        if not raw_photos:
-            return []
-
-        photos: list[str] = []
-        for photo in raw_photos:
-            if isinstance(photo, str):
-                url = photo
-            elif isinstance(photo, dict):
-                url = (
-                    photo.get("url")
-                    or photo.get("src")
-                    or photo.get("image")
-                    or photo.get("image_url")
-                    or photo.get("imageUrl")
-                    or ""
-                )
-            else:
-                continue
-            normalized_url = str(url).strip()
-            if normalized_url:
-                photos.append(normalized_url)
-                if len(photos) == 3:
-                    break
-        return photos
 
     def list_packages(
         self,
@@ -378,13 +346,7 @@ class TourPackageService:
             if isinstance(item, dict)
         ]
         highlights = [
-            TourDetailHighlightItem(
-                id=str(item.get("id") or f"h{index + 1}"),
-                text=str(item.get("text") or item.get("title") or ""),
-                photos=self._normalize_highlight_photos(item),
-            )
-            if isinstance(item, dict)
-            else TourDetailHighlightItem(id=f"h{index + 1}", text=str(item))
+            TourDetailHighlightItem(**normalize_tour_highlight(item, index))
             for index, item in enumerate(raw_highlights)
         ]
         itinerary = [
@@ -710,7 +672,7 @@ class TourPackageService:
 
             raw_highlights = details.highlights if isinstance(details.highlights, list) else []
             for i, item in enumerate(raw_highlights):
-                highlights.append(item if isinstance(item, dict) else {"id": f"h{i+1}", "text": str(item)})
+                highlights.append(normalize_tour_highlight(item, i))
 
             if variant and getattr(variant, "departures", None):
                 for dep in variant.departures:
@@ -829,10 +791,7 @@ class TourPackageService:
 
             raw_hl = details.highlights if isinstance(details.highlights, list) else []
             for i, h in enumerate(raw_hl):
-                if isinstance(h, dict):
-                    highlights.append(h)
-                else:
-                    highlights.append({"id": f"h{i+1}", "text": str(h)})
+                highlights.append(normalize_tour_highlight(h, i))
 
             if variant and getattr(variant, "departures", None):
                 for dep in variant.departures:

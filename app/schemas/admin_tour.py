@@ -2,8 +2,9 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import AliasChoices, Field, ConfigDict
+from pydantic import AliasChoices, Field, ConfigDict, model_validator
 from app.schemas.base import SchemaBase
+from app.utils.tour_highlights import normalize_tour_highlight
 
 from app.core.enums import TourType
 
@@ -68,10 +69,18 @@ class GalleryItem(SchemaBase):
 
 class HighlightItem(SchemaBase):
     id: str | None = None
-    text: str
-    photos: list[str] = Field(default_factory=list)
+    title: str | None = None
+    description: str | None = None
+    image: str | None = None
 
-    model_config = ConfigDict(extra="allow")
+    @model_validator(mode="before")
+    @classmethod
+    def accept_legacy_highlight_fields(cls, value):
+        if not isinstance(value, dict):
+            return normalize_tour_highlight(value, 0)
+        normalized = normalize_tour_highlight(value, 0)
+        normalized["id"] = value.get("id")
+        return normalized
 
 
 class DepartureDateItem(SchemaBase):
@@ -243,7 +252,12 @@ class TourDetailCreateRequest(SchemaBase):
                     }
                 ],
                 "highlights": [
-                    {"id": "string", "text": "string", "additionalProperty": "anything"}
+                    {
+                        "id": "string",
+                        "title": "string",
+                        "description": "string",
+                        "image": "https://example.com/highlight.jpg",
+                    }
                 ],
                 "inclusions": ["string"],
                 "exclusions": ["string"],
@@ -295,7 +309,12 @@ class TourDetailUpdateRequest(SchemaBase):
                     }
                 ],
                 "highlights": [
-                    {"id": "string", "text": "string", "additionalProperty": "anything"}
+                    {
+                        "id": "string",
+                        "title": "string",
+                        "description": "string",
+                        "image": "https://example.com/highlight.jpg",
+                    }
                 ],
                 "inclusions": ["string"],
                 "exclusions": ["string"],

@@ -23,6 +23,7 @@ from app.schemas.admin_tour import (
 )
 from app.services import cdn_service
 from app.utils.cdn_urls import cdn_storage_value
+from app.utils.tour_highlights import normalize_tour_highlight
 
 
 class AdminTourService:
@@ -407,7 +408,7 @@ class AdminTourService:
 
         normalized_items: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
-        for item in submitted_items:
+        for item_index, item in enumerate(submitted_items):
             if not isinstance(item, dict):
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -435,20 +436,21 @@ class AdminTourService:
             seen_ids.add(item_id)
             merged_item = {**existing_by_id.get(item_id, {}), **item}
             merged_item["id"] = item_id
-            if field_name == "highlights" and "photos" in merged_item:
-                raw_photos = merged_item.get("photos")
-                normalized_photos = []
-                if isinstance(raw_photos, list):
-                    for photo in raw_photos:
-                        url = photo if isinstance(photo, str) else (
-                            photo.get("url") or photo.get("src") or photo.get("image")
-                            if isinstance(photo, dict) else None
+            if field_name == "highlights":
+                highlight = normalize_tour_highlight(merged_item, item_index)
+                if "image" in item:
+                    raw_image = item.get("image")
+                    if isinstance(raw_image, dict):
+                        raw_image = (
+                            raw_image.get("url")
+                            or raw_image.get("src")
+                            or raw_image.get("image")
+                            or raw_image.get("image_url")
+                            or raw_image.get("imageUrl")
                         )
-                        if isinstance(url, str) and url.strip():
-                            normalized_photos.append(url.strip())
-                            if len(normalized_photos) == 3:
-                                break
-                merged_item["photos"] = normalized_photos
+                    highlight["image"] = str(raw_image or "").strip()
+                normalized_items.append(highlight)
+                continue
             normalized_items.append(merged_item)
 
         for existing_id in list(existing_by_id):
@@ -814,15 +816,10 @@ class AdminTourService:
         departures: list[TourDeparture] | None = None,
     ) -> AdminTourDetailPayload:
         raw_highlights = detail.highlights if isinstance(detail.highlights, list) else []
-        highlights = []
-        for index, item in enumerate(raw_highlights):
-            if isinstance(item, dict):
-                row = dict(item)
-                row.setdefault("id", f"h{index + 1}")
-                row.setdefault("text", str(row.get("text") or ""))
-                highlights.append(row)
-            else:
-                highlights.append({"id": f"h{index + 1}", "text": str(item)})
+        highlights = [
+            normalize_tour_highlight(item, index)
+            for index, item in enumerate(raw_highlights)
+        ]
 
         raw_gallery = detail.gallery if isinstance(detail.gallery, list) else []
         gallery = []

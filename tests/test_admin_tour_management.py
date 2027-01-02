@@ -368,15 +368,15 @@ def test_admin_tour_detail_upsert_updates_existing_nested_items_by_id(client, ad
             "highlights": [
                 {
                     "id": highlight_id,
-                    "text": "Updated highlight",
-                    "photos": [
-                        "https://example.com/highlight-1.jpg",
-                        "https://example.com/highlight-2.jpg",
-                        "https://example.com/highlight-3.jpg",
-                        "https://example.com/highlight-4.jpg",
-                    ],
+                    "title": "Updated highlight",
+                    "description": "A scenic route through the hills.",
+                    "image": "https://example.com/highlight.jpg",
                 },
-                {"text": "New highlight"},
+                {
+                    "title": "New highlight",
+                    "description": "Visit the local market.",
+                    "image": "https://example.com/market.jpg",
+                },
             ],
             "inclusions": ["Hotel stay", "Airport transfer"],
             "exclusions": ["Airfare", "Visa"],
@@ -402,13 +402,12 @@ def test_admin_tour_detail_upsert_updates_existing_nested_items_by_id(client, ad
     assert data["gallery"][0]["id"] == gallery_id
     assert data["gallery"][0]["alt"] == "Updated gallery"
     assert data["highlights"][0]["id"] == highlight_id
-    assert data["highlights"][0]["text"] == "Updated highlight"
-    assert data["highlights"][0]["photos"] == [
-        "https://example.com/highlight-1.jpg",
-        "https://example.com/highlight-2.jpg",
-        "https://example.com/highlight-3.jpg",
-    ]
-    assert data["highlights"][1]["text"] == "New highlight"
+    assert data["highlights"][0]["title"] == "Updated highlight"
+    assert data["highlights"][0]["description"] == "A scenic route through the hills."
+    assert data["highlights"][0]["image"] == "https://example.com/highlight.jpg"
+    assert data["highlights"][1]["title"] == "New highlight"
+    assert data["highlights"][1]["description"] == "Visit the local market."
+    assert data["highlights"][1]["image"] == "https://example.com/market.jpg"
     assert data["itinerary"][0]["id"] == itinerary_id
     assert data["route"][0]["city"] == "Kalimpong"
     assert data["banner"]["image"] == "https://example.com/banner-updated.jpg"
@@ -576,8 +575,8 @@ def test_admin_detail_get_normalizes_legacy_highlight_strings(client, staff_user
 
     assert response.status_code == 200
     assert response.json()["data"]["highlights"] == [
-        {"id": "h1", "text": "Dal Lake shikara ride"},
-        {"id": "h2", "text": "Gulmarg Gondola"},
+        {"id": "h1", "title": "Dal Lake shikara ride", "description": None, "image": None},
+        {"id": "h2", "title": "Gulmarg Gondola", "description": None, "image": None},
     ]
 
 

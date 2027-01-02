@@ -112,6 +112,10 @@ def create_package_and_variants():
                     "https://example.com/snow-1.jpg",
                     {"url": "https://example.com/snow-2.jpg"},
                 ],
+            }, {
+                "title": "Lakeside cruise",
+                "description": "Sail across the lake at sunset.",
+                "image": "https://example.com/lake.jpg",
             }],
             inclusions=["Stay", "Meals"],
             exclusions=["Flights"],
@@ -326,11 +330,15 @@ def test_tour_package_endpoints_return_default_variant_data():
         "video": None,
     }
     assert detail_data["gallery"][0]["url"] == "https://example.com/img1.jpg"
-    assert detail_data["highlights"][0]["text"] == "Snow views"
-    assert detail_data["highlights"][0]["photos"] == [
-        "https://example.com/snow-1.jpg",
-        "https://example.com/snow-2.jpg",
-    ]
+    assert detail_data["highlights"][0]["title"] == "Snow views"
+    assert detail_data["highlights"][0]["description"] is None
+    assert detail_data["highlights"][0]["image"] == "https://example.com/snow-1.jpg"
+    assert detail_data["highlights"][1] == {
+        "id": "h2",
+        "title": "Lakeside cruise",
+        "description": "Sail across the lake at sunset.",
+        "image": "https://example.com/lake.jpg",
+    }
     assert detail_data["departure_dates"] == []
     assert detail_data["route"][0]["city"] == "Shimla"
 
