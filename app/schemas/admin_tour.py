@@ -69,6 +69,7 @@ class GalleryItem(SchemaBase):
 class HighlightItem(SchemaBase):
     id: str | None = None
     text: str
+    photos: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="allow")
 
@@ -171,6 +172,8 @@ class PersonPricingPayload(SchemaBase):
     occupancy_type: str = Field(default="Twin sharing", min_length=1, max_length=100)
     list_price: float = Field(default=0, ge=0)
     selling_price: float = Field(default=0, ge=0)
+    list_price_usd: float = Field(default=0, ge=0)
+    selling_price_usd: float = Field(default=0, ge=0)
 
 
 class TourVariantCreateRequest(SchemaBase):

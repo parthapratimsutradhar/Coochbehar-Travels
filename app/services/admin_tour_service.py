@@ -212,17 +212,33 @@ class AdminTourService:
                 persons = int(row.get("persons", 0))
                 list_price = Decimal(str(row.get("list_price", 0)))
                 selling_price = Decimal(str(row.get("selling_price", 0)))
+                list_price_usd = Decimal(str(row.get("list_price_usd", 0)))
+                selling_price_usd = Decimal(str(row.get("selling_price_usd", 0)))
             except (TypeError, ValueError, ArithmeticError):
                 continue
-            if persons < 1 or list_price < 0 or selling_price < 0:
+            if (
+                persons < 1
+                or not list_price.is_finite()
+                or not selling_price.is_finite()
+                or not list_price_usd.is_finite()
+                or not selling_price_usd.is_finite()
+                or list_price < 0
+                or selling_price < 0
+                or list_price_usd < 0
+                or selling_price_usd < 0
+            ):
                 continue
-            normalized[persons] = {
+            occupancy_type = str(row.get("occupancy_type") or "Twin sharing").strip() or "Twin sharing"
+            key = (persons, occupancy_type)
+            normalized[key] = {
                 "persons": persons,
-                "occupancy_type": str(row.get("occupancy_type") or "Twin sharing").strip() or "Twin sharing",
+                "occupancy_type": occupancy_type,
                 "list_price": float(list_price),
                 "selling_price": float(selling_price),
+                "list_price_usd": float(list_price_usd),
+                "selling_price_usd": float(selling_price_usd),
             }
-        return [normalized[key] for key in sorted(normalized)[:100]]
+        return [normalized[key] for key in sorted(normalized, key=lambda item: (item[0], item[1]))[:100]]
 
     def create_variant(self, payload: dict[str, Any]) -> TourVariant:
         package = self.db.get(TourPackage, payload["tour_id"])
@@ -346,7 +362,21 @@ class AdminTourService:
             if isinstance(item, str):
                 normalized_items.append({"id": str(uuid.uuid4()), "text": item})
             elif isinstance(item, dict):
-                normalized_items.append(cls._ensure_item_id(item))
+                normalized_item = cls._ensure_item_id(item)
+                raw_photos = normalized_item.get("photos")
+                if isinstance(raw_photos, list):
+                    photos = []
+                    for photo in raw_photos:
+                        url = photo if isinstance(photo, str) else (
+                            photo.get("url") or photo.get("src") or photo.get("image")
+                            if isinstance(photo, dict) else None
+                        )
+                        if isinstance(url, str) and url.strip():
+                            photos.append(url.strip())
+                            if len(photos) == 3:
+                                break
+                    normalized_item["photos"] = photos
+                normalized_items.append(normalized_item)
         return normalized_items
 
     @staticmethod
@@ -405,6 +435,20 @@ class AdminTourService:
             seen_ids.add(item_id)
             merged_item = {**existing_by_id.get(item_id, {}), **item}
             merged_item["id"] = item_id
+            if field_name == "highlights" and "photos" in merged_item:
+                raw_photos = merged_item.get("photos")
+                normalized_photos = []
+                if isinstance(raw_photos, list):
+                    for photo in raw_photos:
+                        url = photo if isinstance(photo, str) else (
+                            photo.get("url") or photo.get("src") or photo.get("image")
+                            if isinstance(photo, dict) else None
+                        )
+                        if isinstance(url, str) and url.strip():
+                            normalized_photos.append(url.strip())
+                            if len(normalized_photos) == 3:
+                                break
+                merged_item["photos"] = normalized_photos
             normalized_items.append(merged_item)
 
         for existing_id in list(existing_by_id):

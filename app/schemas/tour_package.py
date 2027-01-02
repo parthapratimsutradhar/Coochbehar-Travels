@@ -95,6 +95,7 @@ class RouteStopResponse(SchemaBase):
 class HighlightResponse(SchemaBase):
     id: str | None = None
     text: str
+    photos: list[str] = Field(default_factory=list)
 
     model_config = {"extra": "allow"}
 
@@ -129,6 +130,9 @@ class TourDetailGalleryItem(SchemaBase):
 class TourDetailHighlightItem(SchemaBase):
     id: str
     text: str
+    photos: list[str] = Field(default_factory=list)
+
+    model_config = {"extra": "allow"}
 
 
 class TourDetailDepartureItem(SchemaBase):

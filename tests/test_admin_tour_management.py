@@ -366,7 +366,16 @@ def test_admin_tour_detail_upsert_updates_existing_nested_items_by_id(client, ad
                 "display_order": 1,
             }],
             "highlights": [
-                {"id": highlight_id, "text": "Updated highlight"},
+                {
+                    "id": highlight_id,
+                    "text": "Updated highlight",
+                    "photos": [
+                        "https://example.com/highlight-1.jpg",
+                        "https://example.com/highlight-2.jpg",
+                        "https://example.com/highlight-3.jpg",
+                        "https://example.com/highlight-4.jpg",
+                    ],
+                },
                 {"text": "New highlight"},
             ],
             "inclusions": ["Hotel stay", "Airport transfer"],
@@ -394,6 +403,11 @@ def test_admin_tour_detail_upsert_updates_existing_nested_items_by_id(client, ad
     assert data["gallery"][0]["alt"] == "Updated gallery"
     assert data["highlights"][0]["id"] == highlight_id
     assert data["highlights"][0]["text"] == "Updated highlight"
+    assert data["highlights"][0]["photos"] == [
+        "https://example.com/highlight-1.jpg",
+        "https://example.com/highlight-2.jpg",
+        "https://example.com/highlight-3.jpg",
+    ]
     assert data["highlights"][1]["text"] == "New highlight"
     assert data["itinerary"][0]["id"] == itinerary_id
     assert data["route"][0]["city"] == "Kalimpong"

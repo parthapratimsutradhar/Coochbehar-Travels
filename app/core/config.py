@@ -33,6 +33,7 @@ class Settings:
         for origin in os.getenv(
             "CORS_ORIGINS",
             "http://localhost:3000,http://localhost:5173,"
+            "http://localhost:4173,http://localhost:4174,"
             "https://admin.gantabyaa.com",
         ).split(",")
         if origin.strip()
