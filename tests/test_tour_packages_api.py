@@ -197,6 +197,42 @@ def test_tour_package_badge_filter_matches_default_variant():
         Base.metadata.drop_all(bind=test_engine)
 
 
+def test_package_list_uses_lowest_active_variant_selling_price():
+    setup_db()
+    app.dependency_overrides[get_db] = override_db
+
+    try:
+        create_package_and_variants()
+        session = TestingSessionLocal()
+        cheaper_variant = session.query(TourVariant).filter_by(slug="honeymoon-summer").one()
+        cheaper_variant.selling_price = 1999
+        session.commit()
+        session.close()
+
+        with TestClient(app) as client:
+            response = client.get("/api/v1/tour-packages")
+            price_filtered_response = client.get(
+                "/api/v1/tour-packages",
+                params={"min_price": 2000},
+            )
+
+        assert response.status_code == 200
+        listed_package = next(
+            item for item in response.json()["data"] if item["slug"] == "himachal-summer"
+        )
+        assert listed_package["price"] == 1999.0
+        assert listed_package["starting_price"] == 1999.0
+        assert listed_package["selling_price"] == 1999.0
+        assert listed_package["list_price"] == 3299.0
+        assert all(
+            item["slug"] != "himachal-summer"
+            for item in price_filtered_response.json()["data"]
+        )
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
+
+
 def test_tour_package_endpoints_return_default_variant_data():
     setup_db()
     app.dependency_overrides[get_db] = override_db

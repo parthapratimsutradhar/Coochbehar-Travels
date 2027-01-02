@@ -60,15 +60,20 @@ class TourPackageService:
         for item in results:
             package = self.repo.get_by_id(item["id"])
             default_variant = self._get_default_variant(package)
+            starting_variant = min(
+                (variant for variant in package.variants if variant.is_active),
+                key=lambda variant: (variant.selling_price, variant.list_price, variant.id),
+                default=None,
+            )
 
             selling_price = (
-                float(default_variant.selling_price)
-                if default_variant and default_variant.selling_price is not None
+                float(starting_variant.selling_price)
+                if starting_variant and starting_variant.selling_price is not None
                 else None
             )
             list_price = (
-                float(default_variant.list_price)
-                if default_variant and default_variant.list_price is not None
+                float(starting_variant.list_price)
+                if starting_variant and starting_variant.list_price is not None
                 else None
             )
             item["price"] = selling_price

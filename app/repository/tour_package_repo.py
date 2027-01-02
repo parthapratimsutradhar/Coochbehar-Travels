@@ -120,7 +120,7 @@ class TourPackageRepository:
         variant_stats = (
             self.db.query(
                 TourVariant.package_id,
-                func.min(TourVariant.list_price).label("starting_price"),
+                func.min(TourVariant.selling_price).label("starting_price"),
                 func.count(TourVariant.id).label("variant_count"),
             )
             .filter(TourVariant.is_active == True)  # noqa: E712
